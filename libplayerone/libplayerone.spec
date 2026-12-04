@@ -87,6 +87,8 @@ find %buildroot -type f \( -name '*.so' -o -name '*.so.*' \) -exec chmod 755 {} 
 %license libplayerone/license.txt
 
 %changelog
+* Sat Dec 6 2026 Hiroshi Saito <hiro3110g@gmail.com>
+- update PlayerOneCamera SDK to v3.11.0
 * Sat Jan 24 2026 Hiroshi Saito <hiro3110g@gmail.com>
 - update PlayerOneCamera SDK to v3.10.0
 - updatw PlayerOnePW SDK to 1.2.3
