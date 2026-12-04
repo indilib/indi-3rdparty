@@ -1,3 +1,6 @@
+v1.27
+* Update: PlayerOneCamera SDK to v3.11.0
+
 v1.26
 * Add: hotplug and nickname support for filter wheels
 * Replace blocking startup and filter movement waits with timer-based polling

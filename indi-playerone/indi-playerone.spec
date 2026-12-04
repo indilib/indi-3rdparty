@@ -74,6 +74,8 @@ cd indi-playerone
 %{_datadir}/indi
 
 %changelog
+* Sat Dec 6 2026 Hiroshi Saito <hiro3110g@gmail.com>
+- Update: PlayerOneCamera SDK to v3.11.0
 * Sun Nov 22 2026 Hiroshi Saito <hiro3110g@gmail.com>
 - Add: hotplug and nickname support for filter wheels
 - Replace blocking startup and filter movement waits with timer-based polling
