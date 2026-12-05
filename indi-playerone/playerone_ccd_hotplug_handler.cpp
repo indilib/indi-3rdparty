@@ -165,7 +165,11 @@ void PlayerOneCCDHotPlugHandler::destroyDevice(std::shared_ptr<INDI::DefaultDevi
     // Disconnect the device if it's connected
     if (playeroneCcd->isConnected())
     {
-        playeroneCcd->Disconnect();
+        if (!playeroneCcd->Disconnect())
+        {
+            LOG_ERROR("HotPlugManager: Camera could not be disconnected; retaining the device.");
+            return;
+        }
     }
 
     // Delete properties from the INDI server

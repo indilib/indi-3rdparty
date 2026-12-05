@@ -1,3 +1,9 @@
+v1.29
+* BugFix: Do not start the main exposure after a blink is aborted
+* BugFix: Report exposure failures and time out while waiting for an image
+* BugFix: Do not restore cooler, heater or fan power from saved configuration
+* BugFix: Wait for the camera worker before stopping or closing the device
+
 v1.28
 * BugFix: Stop the previous ST4 guide direction and handle guide command failures
 
