@@ -13,7 +13,7 @@ find_package(USB1 REQUIRED)
 find_package(Threads REQUIRED)
 
 set(PLAYERONE_VERSION_MAJOR 1)
-set(PLAYERONE_VERSION_MINOR 27)
+set(PLAYERONE_VERSION_MINOR 28)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h )
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/indi_playerone.xml.cmake ${CMAKE_CURRENT_BINARY_DIR}/indi_playerone.xml)
@@ -58,6 +58,15 @@ ENDIF()
 
 if(INDI_BUILD_UNITTESTS)
     enable_testing()
+    add_executable(playerone_camera_unit_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/playerone_camera_unit_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/playerone_base.cpp)
+    target_link_libraries(playerone_camera_unit_test ${INDI_LIBRARIES} ${CFITSIO_LIBRARIES} ${ZLIB_LIBRARY} ${CMAKE_THREAD_LIBS_INIT})
+    add_test(NAME playerone_camera_unit_test COMMAND playerone_camera_unit_test)
+    foreach(scenario reverse repeat start-failure stop-failure reverse-stop-failure start-and-stop-failure disconnect-stop-failure)
+        add_test(NAME playerone_camera_guide_${scenario} COMMAND playerone_camera_unit_test ${scenario})
+    endforeach()
+
     add_executable(playerone_wheel_unit_test
         ${CMAKE_CURRENT_SOURCE_DIR}/playerone_wheel_unit_test.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/playerone_wheel.cpp

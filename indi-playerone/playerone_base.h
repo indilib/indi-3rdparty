@@ -31,6 +31,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <atomic>
+#include <optional>
 
 #include <indiccd.h>
 #include <inditimer.h>
@@ -109,12 +110,17 @@ class POABase : public INDI::CCD
         INDI::Timer mTimerTemperature;
         void temperatureTimerTimeout();
 
-        /** Timers for NS/WE guiding */
-        INDI::Timer mTimerNS;
-        INDI::Timer mTimerWE;
+        struct GuideAxis
+        {
+            INDI::Timer timer;
+            std::optional<POAConfig> direction;
+            bool stopping {false};
+        };
+        GuideAxis mGuideNS;
+        GuideAxis mGuideWE;
 
-        IPState guidePulse(INDI::Timer &timer, float ms, POAConfig dir);
-        void stopGuidePulse(INDI::Timer &timer);
+        IPState guidePulse(GuideAxis &axis, uint32_t ms, POAConfig dir);
+        bool stopGuidePulse(GuideAxis &axis, bool retry = true);
 
         /** Get initial parameters from camera */
         void setupParams();
