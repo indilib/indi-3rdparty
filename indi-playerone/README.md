@@ -38,7 +38,7 @@ The camera unit test uses fake SDK functions and does not access hardware:
 ```
 cmake -S indi-playerone -B <build-dir> -DINDI_BUILD_UNITTESTS=ON
 cmake --build <build-dir> --target playerone_camera_unit_test -j <jobs>
-ctest --test-dir <build-dir> -R '^playerone_camera_unit_test$' --output-on-failure
+ctest --test-dir <build-dir> -R '^playerone_camera_' --output-on-failure
 ```
 
 The driver was tested with KStars/EKOS as a remote INDI

@@ -45,11 +45,32 @@
 #define TEMP_TIMER_MS           1000 /* Temperature polling time (ms) */
 #define TEMP_THRESHOLD          .25  /* Differential temperature threshold (C)*/
 #define GUIDE_STOP_RETRY_MS     1000
+#define EXPOSURE_TIMEOUT_MARGIN_MS 30000
+#define WORKER_STOP_TIMEOUT_MS  10000
 
 #define CONTROL_TAB "Controls"
 
 static bool warn_roi_height = true;
 static bool warn_roi_width = true;
+static thread_local POABase *streamingWorker = nullptr;
+
+namespace
+{
+class StreamingWorkerScope
+{
+    public:
+        explicit StreamingWorkerScope(POABase *camera) : mPrevious(streamingWorker)
+        {
+            streamingWorker = camera;
+        }
+        ~StreamingWorkerScope()
+        {
+            streamingWorker = mPrevious;
+        }
+    private:
+        POABase *mPrevious;
+};
+}
 
 const char *POABase::getBayerString() const
 {
@@ -58,6 +79,9 @@ const char *POABase::getBayerString() const
 
 void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
 {
+    StreamingWorkerScope workerScope(this);
+    if (isAbortToQuit)
+        return;
     double lastExposure = mStreamExposureS.load(std::memory_order_relaxed);
     POAErrors ret = POAStartExposure(mCameraInfo.cameraID, POA_FALSE); // start video exposure
     if (ret != POA_OK)
@@ -81,7 +105,10 @@ void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
     if (targetFrame == nullptr || totalBytes == 0)
     {
         LOGF_ERROR("Invalid video frame buffer: address=%p, size=%u.", targetFrame, totalBytes);
-        POAStopExposure(mCameraInfo.cameraID);
+        ret = POAStopExposure(mCameraInfo.cameraID);
+        mStreamStopResult = ret;
+        if (ret != POA_OK)
+            LOGF_ERROR("Failed to stop video capture (%s).", Helpers::toString(ret));
         Streamer->setStream(false);
         return;
     }
@@ -91,6 +118,7 @@ void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
     uint64_t frameAttempts = 0;
     uint64_t framesReceived = 0;
     uint32_t consecutiveReadFailures = 0;
+    bool streamFailed = false;
     while (!isAbortToQuit)
     {
         ++frameAttempts;
@@ -109,7 +137,7 @@ void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
             const POAErrors stateRet = POAGetCameraState(mCameraInfo.cameraID, &cameraState);
 
             if (!mayBeTransient || !waitedForTimeout || stateRet != POA_OK ||
-                cameraState != STATE_EXPOSING)
+                    cameraState != STATE_EXPOSING)
             {
                 const double elapsed = std::chrono::duration<double>(readEndTime - streamStartTime).count();
                 int droppedImages = -1;
@@ -121,7 +149,7 @@ void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
                            elapsed, readDuration, Helpers::toString(mCurrentVideoFormat), lastExposure, waitMS,
                            totalBytes, static_cast<int>(cameraState), Helpers::toString(stateRet),
                            droppedImages, Helpers::toString(droppedRet));
-                Streamer->setStream(false);
+                streamFailed = true;
                 break;
             }
 
@@ -138,12 +166,15 @@ void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
             {
                 LOGF_ERROR("Stopping video stream after %u consecutive frame read failures.",
                            consecutiveReadFailures);
-                Streamer->setStream(false);
+                streamFailed = true;
                 break;
             }
 
             std::unique_lock<std::mutex> waitLock(mExposureMutex);
-            mExposureWakeup.wait_for(waitLock, std::chrono::milliseconds(100), [&isAbortToQuit](){ return isAbortToQuit.load(); });
+            mExposureWakeup.wait_for(waitLock, std::chrono::milliseconds(100), [&isAbortToQuit]()
+            {
+                return isAbortToQuit.load();
+            });
             continue;
         }
 
@@ -186,7 +217,12 @@ void POABase::workerStreamVideo(const std::atomic_bool &isAbortToQuit)
     }
 
     // stop video capture
-    POAStopExposure(mCameraInfo.cameraID);
+    ret = POAStopExposure(mCameraInfo.cameraID);
+    mStreamStopResult = ret;
+    if (ret != POA_OK)
+        LOGF_ERROR("Failed to stop video capture (%s).", Helpers::toString(ret));
+    if (streamFailed)
+        Streamer->setStream(false);
 }
 
 void POABase::workerBlinkExposure(const std::atomic_bool &isAbortToQuit, int blinks, float duration)
@@ -245,15 +281,22 @@ void POABase::workerBlinkExposure(const std::atomic_bool &isAbortToQuit, int bli
         LOGF_WARN("%ld blink exposure(s) NOT done.", blinks);
 }
 
-void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float duration)
+void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float duration, uint64_t generation)
 {
     POAErrors ret;
+    const auto shouldStop = [&isAbortToQuit]()
+    {
+        return isAbortToQuit.load();
+    };
 
     workerBlinkExposure(
         isAbortToQuit,
         BlinkNP[BLINK_COUNT   ].getValue(),
         BlinkNP[BLINK_DURATION].getValue()
     );
+
+    if (isAbortToQuit)
+        return;
 
     PrimaryCCD.setExposureDuration(duration);
 
@@ -262,12 +305,15 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
     if(ret != POA_OK)
     {
         LOGF_ERROR("Failed to set exposure duration (%s)", Helpers::toString(ret));
+        mFailedExposureGeneration.store(generation);
         return;
     }
 
     // Try exposure for MAX_EXP_RETRIES times
     for (int i = 0; i < MAX_EXP_RETRIES; i++)
     {
+        if (isAbortToQuit)
+            return;
         ret = POAStartExposure(mCameraInfo.cameraID, POA_TRUE); // one shot exposure
 
         if (ret == POA_OK)
@@ -275,7 +321,7 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
 
         LOGF_WARN("Failed to start exposure, next try (%d)/%d", i, MAX_EXP_RETRIES);
         std::unique_lock<std::mutex> retryLock(mExposureMutex);
-        mExposureWakeup.wait_for(retryLock, std::chrono::milliseconds(100), [&isAbortToQuit](){ return isAbortToQuit.load(); });
+        mExposureWakeup.wait_for(retryLock, std::chrono::milliseconds(100), shouldStop);
         if (isAbortToQuit)
             return;
     }
@@ -283,6 +329,7 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
     if (ret != POA_OK)
     {
         LOGF_ERROR("Failed to start exposure after %d try", MAX_EXP_RETRIES);
+        mFailedExposureGeneration.store(generation);
         return;
     }
 
@@ -291,6 +338,24 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
     if (duration > VERBOSE_EXPOSURE)
         LOGF_INFO("Taking a %g seconds frame...", duration);
 
+    if (!waitForImageReady(isAbortToQuit, duration, exposureTimer, generation))
+        return;
+
+    PrimaryCCD.setExposureLeft(0.0);
+    if (PrimaryCCD.getExposureDuration() > VERBOSE_EXPOSURE)
+        LOG_INFO("Exposure done, downloading image...");
+
+    if (grabImage(duration, isAbortToQuit) != 0 && !isAbortToQuit)
+        mFailedExposureGeneration.store(generation);
+}
+
+bool POABase::waitForImageReady(const std::atomic_bool &isAbortToQuit, float duration,
+                                INDI::ElapsedTimer &exposureTimer, uint64_t generation)
+{
+    const auto shouldStop = [&isAbortToQuit]()
+    {
+        return isAbortToQuit.load();
+    };
     const auto longDelay   = std::chrono::milliseconds(1000);
     const auto mediumDelay = std::chrono::milliseconds(100);
     const auto shortDelay  = std::chrono::milliseconds(1);
@@ -303,7 +368,21 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
     while (!isAbortToQuit)
     {
         isReady = POA_FALSE;
-        ret = POAImageReady(mCameraInfo.cameraID , &isReady);
+        const POAErrors ret = POAImageReady(mCameraInfo.cameraID, &isReady);
+        if (isAbortToQuit)
+            return false;
+        if (ret != POA_OK || exposureTimedOut(duration, exposureTimer.elapsed()))
+        {
+            if (ret != POA_OK)
+                LOGF_ERROR("Failed to check image readiness (%s).", Helpers::toString(ret));
+            else
+                LOG_ERROR("Timed out waiting for the exposed image.");
+            const POAErrors stopResult = POAStopExposure(mCameraInfo.cameraID);
+            if (stopResult != POA_OK)
+                LOGF_ERROR("Failed to stop exposure (%s).", Helpers::toString(stopResult));
+            mFailedExposureGeneration.store(generation);
+            return false;
+        }
         if (ret == POA_OK && isReady == POA_TRUE)
             break;
 
@@ -312,21 +391,26 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
             PrimaryCCD.setExposureLeft(timeLeft);
 
         if (timeLeft > 1.1)
-            mExposureWakeup.wait_for(lock, longDelay, [&isAbortToQuit](){ return isAbortToQuit.load(); });
+            mExposureWakeup.wait_for(lock, longDelay, shouldStop);
         else if (timeLeft > 0.2)
-            mExposureWakeup.wait_for(lock, mediumDelay, [&isAbortToQuit](){ return isAbortToQuit.load(); });
+            mExposureWakeup.wait_for(lock, mediumDelay, shouldStop);
         else
-            mExposureWakeup.wait_for(lock, shortDelay, [&isAbortToQuit](){ return isAbortToQuit.load(); });
+            mExposureWakeup.wait_for(lock, shortDelay, shouldStop);
     }
 
-    if (isAbortToQuit)
-        return;
+    return !isAbortToQuit;
+}
 
-    PrimaryCCD.setExposureLeft(0.0);
-    if (PrimaryCCD.getExposureDuration() > VERBOSE_EXPOSURE)
-        LOG_INFO("Exposure done, downloading image...");
+void POABase::publishExposureFailure()
+{
+    const uint64_t generation = mFailedExposureGeneration.exchange(0);
+    if (generation != 0 && generation == mExposureGeneration.load())
+        PrimaryCCD.setExposureFailed();
+}
 
-    grabImage(duration);
+bool POABase::exposureTimedOut(float duration, int64_t elapsedMs)
+{
+    return elapsedMs >= static_cast<double>(duration) * 1000.0 + EXPOSURE_TIMEOUT_MARGIN_MS;
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -343,8 +427,23 @@ POABase::~POABase()
 {
     if (isConnected())
     {
-        Disconnect();
-        // updateProperties();
+        if (!Disconnect())
+        {
+            LOG_ERROR("Completing camera shutdown before destroying the device.");
+            while (!stopWorker(std::chrono::milliseconds(WORKER_STOP_TIMEOUT_MS)))
+                LOG_ERROR("Camera worker is still running; device destruction remains blocked.");
+            if (!Disconnect())
+            {
+                LOG_ERROR("Unable to stop streaming during device destruction; closing the camera.");
+                mTimerTemperature.stop();
+                if (!isSimulation())
+                {
+                    const POAErrors ret = POACloseCamera(mCameraInfo.cameraID);
+                    if (ret != POA_OK)
+                        LOGF_ERROR("Failed to close camera (%s).", Helpers::toString(ret));
+                }
+            }
+        }
     }
 }
 
@@ -454,6 +553,19 @@ bool POABase::updateProperties()
         {
             defineProperty(CoolerNP);
             loadConfig(true, CoolerNP.getName());
+            POABool coolerEnabled = POA_FALSE;
+            const POAErrors coolerResult = Helpers::GetConfig(mCameraInfo.cameraID, POA_COOLER, coolerEnabled);
+            if (coolerResult == POA_OK)
+            {
+                CoolerSP[0].setState(coolerEnabled == POA_TRUE ? ISS_ON : ISS_OFF);
+                CoolerSP[1].setState(coolerEnabled == POA_TRUE ? ISS_OFF : ISS_ON);
+                CoolerSP.setState(coolerEnabled == POA_TRUE ? IPS_BUSY : IPS_IDLE);
+            }
+            else
+            {
+                LOGF_ERROR("Failed to read cooler state (%s).", Helpers::toString(coolerResult));
+                CoolerSP.setState(IPS_ALERT);
+            }
             defineProperty(CoolerSP);
             loadConfig(true, CoolerSP.getName());
         }
@@ -596,15 +708,20 @@ bool POABase::Connect()
 bool POABase::Disconnect()
 {
     LOGF_DEBUG("Closing %s...", mCameraName.c_str());
+    ++mExposureGeneration;
 
     const bool guideNSStopped = stopGuidePulse(mGuideNS, false);
     const bool guideWEStopped = stopGuidePulse(mGuideWE, false);
     if (!guideNSStopped || !guideWEStopped)
         LOG_ERROR("Could not stop ST4 guiding before disconnecting. Check the mount's guide inputs.");
+    if (!stopWorker(std::chrono::milliseconds(WORKER_STOP_TIMEOUT_MS)))
+        return false;
+    if (!Streamer->setStream(false))
+    {
+        LOG_ERROR("Failed to stop streaming; camera remains open.");
+        return false;
+    }
     mTimerTemperature.stop();
-
-    mWorker.quit();
-    Streamer->setStream(false);
 
     if (isSimulation() == false)
     {
@@ -787,6 +904,12 @@ bool POABase::ISNewNumber(const char *dev, const char *name, double values[], ch
 
     if (dev != nullptr && !strcmp(dev, getDeviceName()))
     {
+        if (isConfigLoading() && TemperatureNP.isNameMatch(name))
+        {
+            LOG_WARN("Ignoring saved temperature setting to avoid changing cooler power on configuration load.");
+            return true;
+        }
+
         if (ControlNP.isNameMatch(name))
         {
             std::vector<double> oldValues;
@@ -803,6 +926,16 @@ bool POABase::ISNewNumber(const char *dev, const char *name, double values[], ch
             for (size_t i = 0; i < ControlNP.size(); i++)
             {
                 auto numCtrlCap = static_cast<POAConfigAttributes *>(ControlNP[i].getAux());
+
+                if (isConfigLoading() && (numCtrlCap->configID == POA_HEATER_POWER ||
+                                          numCtrlCap->configID == POA_FAN_POWER))
+                {
+                    if (ControlNP[i].getValue() != oldValues[i])
+                        LOGF_WARN("Ignoring saved %s setting to avoid changing power on configuration load.",
+                                  ControlNP[i].getName());
+                    ControlNP[i].setValue(oldValues[i]);
+                    continue;
+                }
 
                 if (std::abs(ControlNP[i].getValue() - oldValues[i]) < 0.01)
                     continue;
@@ -868,6 +1001,9 @@ bool POABase::ISNewSwitch(const char *dev, const char *name, ISState *states, ch
     {
         if (ControlSP.isNameMatch(name))
         {
+            std::vector<ISState> oldStates;
+            for (const auto &sw : ControlSP)
+                oldStates.push_back(sw.getState());
             if (ControlSP.update(states, names, n) == false)
             {
                 ControlSP.setState(IPS_ALERT);
@@ -875,9 +1011,19 @@ bool POABase::ISNewSwitch(const char *dev, const char *name, ISState *states, ch
                 return true;
             }
 
-            for (auto &sw : ControlSP)
+            for (size_t i = 0; i < ControlSP.size(); ++i)
             {
+                auto &sw = ControlSP[i];
                 auto swCtrlCap  = static_cast<POAConfigAttributes *>(sw.getAux());
+                if (isConfigLoading() && (swCtrlCap->configID == POA_HEATER_POWER ||
+                                          swCtrlCap->configID == POA_FAN_POWER))
+                {
+                    if (sw.getState() != oldStates[i])
+                        LOGF_WARN("Ignoring saved %s auto setting to avoid changing power on configuration load.",
+                                  sw.getName());
+                    sw.setState(oldStates[i]);
+                    continue;
+                }
                 POABool swAuto = (sw.getState() == ISS_ON) ? POA_TRUE : POA_FALSE;
 
                 for (auto &num : ControlNP)
@@ -955,6 +1101,12 @@ bool POABase::ISNewSwitch(const char *dev, const char *name, ISState *states, ch
         /* Cooler */
         if (CoolerSP.isNameMatch(name))
         {
+            if (isConfigLoading())
+            {
+                LOG_WARN("Ignoring saved cooler setting to avoid changing power on configuration load.");
+                CoolerSP.apply();
+                return true;
+            }
             if (!CoolerSP.update(states, names, n))
             {
                 CoolerSP.setState(IPS_ALERT);
@@ -1080,7 +1232,10 @@ int POABase::SetTemperature(double temperature)
 bool POABase::activateCooler(bool enable)
 {
     POABool value = enable ? POA_TRUE : POA_FALSE;
-    POAErrors ret = Helpers::SetConfig(mCameraInfo.cameraID, POA_COOLER, value, POA_FALSE);
+    POABool current = POA_FALSE;
+    POAErrors ret = Helpers::GetConfig(mCameraInfo.cameraID, POA_COOLER, current);
+    if (ret == POA_OK && current != value)
+        ret = Helpers::SetConfig(mCameraInfo.cameraID, POA_COOLER, value, POA_FALSE);
     if (ret != POA_OK)
     {
         CoolerSP.setState(IPS_ALERT);
@@ -1099,8 +1254,14 @@ bool POABase::activateCooler(bool enable)
 
 bool POABase::StartExposure(float duration)
 {
+    if (mWorkerStopPending)
+    {
+        LOG_ERROR("Cannot start exposure while the previous camera worker is stopping.");
+        return false;
+    }
     mExposureRetry = 0;
-    mWorker.start(std::bind(&POABase::workerExposure, this, std::placeholders::_1, duration));
+    const uint64_t generation = ++mExposureGeneration;
+    mWorker.start(std::bind(&POABase::workerExposure, this, std::placeholders::_1, duration, generation));
     return true;
 }
 
@@ -1108,15 +1269,23 @@ bool POABase::AbortExposure()
 {
     LOG_DEBUG("Aborting exposure...");
 
-    mWorker.quit();
-    mExposureWakeup.notify_all();
+    ++mExposureGeneration;
+    if (!stopWorker(std::chrono::milliseconds(WORKER_STOP_TIMEOUT_MS)))
+        return false;
 
-    POAStopExposure(mCameraInfo.cameraID);
-    return true;
+    const POAErrors ret = POAStopExposure(mCameraInfo.cameraID);
+    if (ret != POA_OK)
+        LOGF_ERROR("Failed to stop exposure (%s).", Helpers::toString(ret));
+    return ret == POA_OK;
 }
 
 bool POABase::StartStreaming()
 {
+    if (mWorkerStopPending)
+    {
+        LOG_ERROR("Cannot start streaming while the previous camera worker is stopping.");
+        return false;
+    }
 #if 0
     POAImgFormat type = getImageType();
 
@@ -1242,11 +1411,11 @@ bool POABase::StartStreaming()
     const uint32_t expectedStartX = PrimaryCCD.getSubX() / binX;
     const uint32_t expectedStartY = PrimaryCCD.getSubY() / binY;
     if (roiWidth != static_cast<int>(expectedWidth) ||
-        roiHeight != static_cast<int>(expectedHeight) ||
-        roiBin != static_cast<int>(binX) ||
-        roiFormat != imageType ||
-        startX != static_cast<int>(expectedStartX) ||
-        startY != static_cast<int>(expectedStartY))
+            roiHeight != static_cast<int>(expectedHeight) ||
+            roiBin != static_cast<int>(binX) ||
+            roiFormat != imageType ||
+            startX != static_cast<int>(expectedStartX) ||
+            startY != static_cast<int>(expectedStartY))
     {
         LOGF_ERROR("Streaming ROI mismatch: SDK %dx%d bin %d format %d start %d,%d; "
                    "requested %ux%u bin %u format %d start %u,%u.",
@@ -1305,17 +1474,53 @@ bool POABase::StartStreaming()
 
     // Seed the worker's exposure snapshot in case STREAMING_EXPOSURE was never set by the client.
     mStreamExposureS.store(targetExposure, std::memory_order_relaxed);
+    mStreamStopResult = POA_OK;
     mWorker.start(std::bind(&POABase::workerStreamVideo, this, std::placeholders::_1));
     return true;
 }
 
 bool POABase::StopStreaming()
 {
-    mWorker.quit();
-    mExposureWakeup.notify_all();
+    if (streamingWorker == this)
+    {
+        mWorker.quit();
+        mExposureWakeup.notify_all();
+        return mStreamStopResult == POA_OK;
+    }
 
-    POAStopExposure(mCameraInfo.cameraID);
-    return true;
+    if (!stopWorker(std::chrono::milliseconds(WORKER_STOP_TIMEOUT_MS)))
+        return false;
+
+    if (mStreamStopResult != POA_OK)
+    {
+        const POAErrors ret = POAStopExposure(mCameraInfo.cameraID);
+        mStreamStopResult = ret;
+        if (ret != POA_OK)
+            LOGF_ERROR("Failed to stop video capture (%s).", Helpers::toString(ret));
+    }
+    return mStreamStopResult == POA_OK;
+}
+
+bool POABase::stopWorker(std::chrono::milliseconds timeout)
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    do
+    {
+        mWorker.quit();
+        mExposureWakeup.notify_all();
+        // A no-op can start only after the previous function has returned.
+        if (mWorker.tryStart([](const std::atomic_bool &) {}))
+        {
+            mWorkerStopPending = false;
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    while (std::chrono::steady_clock::now() < deadline);
+
+    mWorkerStopPending = true;
+    LOG_ERROR("Camera worker did not stop in time; camera remains open.");
+    return false;
 }
 
 bool POABase::UpdateCCDFrame(int x, int y, int w, int h)
@@ -1403,7 +1608,7 @@ bool POABase::UpdateCCDBin(int binx, int biny)
 
 /* Downloads the image from the CCD.
  N.B. No processing is done on the image */
-int POABase::grabImage(float duration)
+int POABase::grabImage(float duration, const std::atomic_bool &isAbortToQuit)
 {
     POAErrors ret;
 
@@ -1450,6 +1655,9 @@ int POABase::grabImage(float duration)
         return -1;
     }
 
+    if (isAbortToQuit)
+        return -1;
+
     if (type == POA_RGB24)
     {
         uint8_t *dstR = image;
@@ -1479,6 +1687,9 @@ int POABase::grabImage(float duration)
 
     if (duration > VERBOSE_EXPOSURE)
         LOG_INFO("Download complete.");
+
+    if (isAbortToQuit)
+        return -1;
 
     ExposureComplete(&PrimaryCCD);
     return 0;
@@ -1530,6 +1741,7 @@ bool POABase::hasFlipControl()
 /* The timer call back is used for temperature monitoring */
 void POABase::temperatureTimerTimeout()
 {
+    publishExposureFailure();
     POAErrors ret;
 
     double value = 0.0;
@@ -1555,7 +1767,7 @@ void POABase::temperatureTimerTimeout()
 
     // Update if there is a change
     if (std::abs(mCurrentTemperature - TemperatureNP[0].getValue()) > 0.05 ||
-        TemperatureNP.getState() != newState)
+            TemperatureNP.getState() != newState)
     {
         TemperatureNP.setState(newState);
         TemperatureNP[0].setValue(mCurrentTemperature);

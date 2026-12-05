@@ -13,7 +13,7 @@ find_package(USB1 REQUIRED)
 find_package(Threads REQUIRED)
 
 set(PLAYERONE_VERSION_MAJOR 1)
-set(PLAYERONE_VERSION_MINOR 28)
+set(PLAYERONE_VERSION_MINOR 29)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h )
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/indi_playerone.xml.cmake ${CMAKE_CURRENT_BINARY_DIR}/indi_playerone.xml)
@@ -66,6 +66,23 @@ if(INDI_BUILD_UNITTESTS)
     foreach(scenario reverse repeat start-failure stop-failure reverse-stop-failure start-and-stop-failure disconnect-stop-failure)
         add_test(NAME playerone_camera_guide_${scenario} COMMAND playerone_camera_unit_test ${scenario})
     endforeach()
+    add_test(NAME playerone_camera_blink_abort COMMAND playerone_camera_unit_test blink-abort)
+    add_test(NAME playerone_camera_exposure_setup_abort COMMAND playerone_camera_unit_test exposure-setup-abort)
+    add_test(NAME playerone_camera_exposure_read_abort COMMAND playerone_camera_unit_test exposure-read-abort)
+    add_test(NAME playerone_camera_exposure_success COMMAND playerone_camera_unit_test exposure-success)
+    foreach(scenario setting start ready read)
+        add_test(NAME playerone_camera_exposure_${scenario}_failure
+            COMMAND playerone_camera_unit_test exposure-${scenario}-failure)
+    endforeach()
+    add_test(NAME playerone_camera_exposure_timeout COMMAND playerone_camera_unit_test exposure-timeout)
+    add_test(NAME playerone_camera_exposure_stale_failure COMMAND playerone_camera_unit_test exposure-stale-failure)
+    add_test(NAME playerone_camera_power_config COMMAND playerone_camera_unit_test power-config)
+    add_test(NAME playerone_camera_power_config_on COMMAND playerone_camera_unit_test power-config-on)
+    add_test(NAME playerone_camera_worker_timeout COMMAND playerone_camera_unit_test worker-timeout)
+    add_test(NAME playerone_camera_worker_disconnect COMMAND playerone_camera_unit_test worker-disconnect)
+    add_test(NAME playerone_camera_worker_abort COMMAND playerone_camera_unit_test worker-abort)
+    add_test(NAME playerone_camera_worker_stream_failure COMMAND playerone_camera_unit_test worker-stream-failure)
+    add_test(NAME playerone_camera_worker_stream_stop_failure COMMAND playerone_camera_unit_test worker-stream-stop-failure)
 
     add_executable(playerone_wheel_unit_test
         ${CMAKE_CURRENT_SOURCE_DIR}/playerone_wheel_unit_test.cpp
