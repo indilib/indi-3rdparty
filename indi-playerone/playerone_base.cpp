@@ -44,6 +44,7 @@
 #define VERBOSE_EXPOSURE        3
 #define TEMP_TIMER_MS           1000 /* Temperature polling time (ms) */
 #define TEMP_THRESHOLD          .25  /* Differential temperature threshold (C)*/
+#define GUIDE_STOP_RETRY_MS     1000
 
 #define CONTROL_TAB "Controls"
 
@@ -334,8 +335,8 @@ void POABase::workerExposure(const std::atomic_bool &isAbortToQuit, float durati
 POABase::POABase()
 {
     setVersion(PLAYERONE_VERSION_MAJOR, PLAYERONE_VERSION_MINOR);
-    mTimerWE.setSingleShot(true);
-    mTimerNS.setSingleShot(true);
+    mGuideWE.timer.setSingleShot(true);
+    mGuideNS.timer.setSingleShot(true);
 }
 
 POABase::~POABase()
@@ -596,8 +597,10 @@ bool POABase::Disconnect()
 {
     LOGF_DEBUG("Closing %s...", mCameraName.c_str());
 
-    stopGuidePulse(mTimerNS);
-    stopGuidePulse(mTimerWE);
+    const bool guideNSStopped = stopGuidePulse(mGuideNS, false);
+    const bool guideWEStopped = stopGuidePulse(mGuideWE, false);
+    if (!guideNSStopped || !guideWEStopped)
+        LOG_ERROR("Could not stop ST4 guiding before disconnecting. Check the mount's guide inputs.");
     mTimerTemperature.stop();
 
     mWorker.quit();
@@ -1578,63 +1581,89 @@ void POABase::temperatureTimerTimeout()
     }
 }
 
-IPState POABase::guidePulse(INDI::Timer &timer, float ms, POAConfig dir)
+IPState POABase::guidePulse(GuideAxis &axis, uint32_t ms, POAConfig dir)
 {
-    timer.stop();
+    if (ms == 0)
+        return stopGuidePulse(axis) ? IPS_OK : IPS_ALERT;
 
-    POAPulseGuideOn(mCameraInfo.cameraID, dir);
-    LOGF_DEBUG("Starting %s guide for %f ms.", Helpers::toString(dir), ms);
-
-    timer.callOnTimeout([this, dir]
+    if (axis.direction && *axis.direction == dir && !axis.stopping)
     {
-        POAPulseGuideOff(mCameraInfo.cameraID, dir);
-        LOGF_DEBUG("Stopped %s guide.", Helpers::toString(dir));
-
-        if (dir == POA_GUIDE_NORTH || dir == POA_GUIDE_SOUTH)
-            GuideComplete(AXIS_DE);
-        else if (dir == POA_GUIDE_EAST || dir == POA_GUIDE_WEST)
-            GuideComplete(AXIS_RA);
-    });
-
-    if (ms < 1)
-    {
-        std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(ms * 1000.0));
-        timer.timeout();
-        return IPS_OK;
+        axis.timer.start(ms);
+        return IPS_BUSY;
     }
 
-    timer.start(ms);
+    if (!stopGuidePulse(axis))
+        return IPS_ALERT;
+
+    axis.direction = dir;
+    axis.timer.callOnTimeout([this, &axis, dir]
+    {
+        if (stopGuidePulse(axis))
+            GuideComplete(dir == POA_GUIDE_NORTH || dir == POA_GUIDE_SOUTH ? AXIS_DE : AXIS_RA);
+    });
+
+    const POAErrors ret = POAPulseGuideOn(mCameraInfo.cameraID, dir);
+    if (ret != POA_OK)
+    {
+        LOGF_ERROR("Failed to start %s guide (%s).", Helpers::toString(dir), Helpers::toString(ret));
+        stopGuidePulse(axis);
+        return IPS_ALERT;
+    }
+
+    LOGF_DEBUG("Starting %s guide for %u ms.", Helpers::toString(dir), ms);
+    axis.timer.start(ms);
     return IPS_BUSY;
 }
 
 
-void POABase::stopGuidePulse(INDI::Timer &timer)
+bool POABase::stopGuidePulse(GuideAxis &axis, bool retry)
 {
-    if (timer.isActive())
+    axis.timer.stop();
+    if (!axis.direction)
+        return true;
+
+    const POAConfig dir = *axis.direction;
+    const POAErrors ret = POAPulseGuideOff(mCameraInfo.cameraID, dir);
+    if (ret != POA_OK)
     {
-        timer.stop();
-        timer.timeout();
+        LOGF_ERROR("Failed to stop %s guide (%s).", Helpers::toString(dir), Helpers::toString(ret));
+        axis.stopping = true;
+        auto property = getNumber((dir == POA_GUIDE_NORTH || dir == POA_GUIDE_SOUTH) ?
+                                  "TELESCOPE_TIMED_GUIDE_NS" : "TELESCOPE_TIMED_GUIDE_WE");
+        property.setState(IPS_ALERT);
+        property.apply();
+        if (retry)
+        {
+            LOGF_WARN("Retrying %s guide stop.", Helpers::toString(dir));
+            axis.timer.start(GUIDE_STOP_RETRY_MS);
+        }
+        return false;
     }
+
+    LOGF_DEBUG("Stopped %s guide.", Helpers::toString(dir));
+    axis.direction.reset();
+    axis.stopping = false;
+    return true;
 }
 
 IPState POABase::GuideNorth(uint32_t ms)
 {
-    return guidePulse(mTimerNS, ms, POA_GUIDE_NORTH);
+    return guidePulse(mGuideNS, ms, POA_GUIDE_NORTH);
 }
 
 IPState POABase::GuideSouth(uint32_t ms)
 {
-    return guidePulse(mTimerNS, ms, POA_GUIDE_SOUTH);
+    return guidePulse(mGuideNS, ms, POA_GUIDE_SOUTH);
 }
 
 IPState POABase::GuideEast(uint32_t ms)
 {
-    return guidePulse(mTimerWE, ms, POA_GUIDE_EAST);
+    return guidePulse(mGuideWE, ms, POA_GUIDE_EAST);
 }
 
 IPState POABase::GuideWest(uint32_t ms)
 {
-    return guidePulse(mTimerWE, ms, POA_GUIDE_WEST);
+    return guidePulse(mGuideWE, ms, POA_GUIDE_WEST);
 }
 
 void POABase::createControls(int piNumberOfControls)

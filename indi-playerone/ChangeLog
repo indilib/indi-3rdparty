@@ -1,3 +1,6 @@
+v1.28
+* BugFix: Stop the previous ST4 guide direction and handle guide command failures
+
 v1.27
 * Update: PlayerOneCamera SDK to v3.11.0
 
