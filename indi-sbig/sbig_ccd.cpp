@@ -837,6 +837,7 @@ bool SBIGCCD::Connect()
     }
     m_hasGuideHead     = false;
     m_hasFilterWheel   = false;
+    m_TemperatureErrorReported = false;
     uint32_t devType = *(static_cast<uint32_t *>(IUFindOnSwitch(&PortSP)->aux));
     char *port       = IUFindOnSwitch(&PortSP)->label;
     if (OpenDevice(devType) != CE_NO_ERROR)
@@ -1479,10 +1480,15 @@ bool SBIGCCD::grabImage(INDI::CCDChip *targetChip)
         int res                = 0;
         for (int i = 0; i < MAX_THREAD_RETRIES; i++)
         {
-            res = readoutCCD(left, top, width, height, buffer, targetChip);
+            int rowsRead = 0;
+            res = readoutCCD(left, top, width, height, buffer, targetChip, &rowsRead);
             if (res == CE_NO_ERROR)
                 break;
-            LOGF_DEBUG("Readout error, retrying...", res);
+            // Reading a row moves its charge off the CCD, so once rows were read
+            // another readout cannot recover this exposure.
+            if (rowsRead > 0)
+                break;
+            LOGF_DEBUG("Readout error (%s), retrying...", GetErrorString(res));
             usleep(MAX_THREAD_WAIT);
         }
         if (res != CE_NO_ERROR)
@@ -1739,7 +1745,11 @@ int SBIGCCD::QueryTemperatureStatus(bool &enabled, double &ccdTemp, double &setp
     }
     if (res != CE_NO_ERROR)
     {
-        LOGF_ERROR("%s: CC_SET_TEMPERATURE_REGULATION -> (%s)", __FUNCTION__, GetErrorString(res));
+        // updateTemperature() polls every few seconds; only the first failure of a run is an error.
+        if (m_TemperatureErrorReported)
+            LOGF_DEBUG("%s: CC_QUERY_TEMPERATURE_STATUS -> (%s)", __FUNCTION__, GetErrorString(res));
+        else
+            LOGF_ERROR("%s: CC_QUERY_TEMPERATURE_STATUS -> (%s)", __FUNCTION__, GetErrorString(res));
     }
     return res;
 }
@@ -2535,6 +2545,11 @@ void SBIGCCD::updateTemperature()
 
     if (res == CE_NO_ERROR)
     {
+        if (m_TemperatureErrorReported)
+        {
+            LOG_INFO("Temperature readings restored.");
+            m_TemperatureErrorReported = false;
+        }
         power = 100.0 * percentTE;
         // Compare the current temperature against the setpoint value:
         //        if (fabs(setpointTemp - ccdTemp) <= TEMP_DIFF)
@@ -2572,9 +2587,16 @@ void SBIGCCD::updateTemperature()
             LOGF_DEBUG("Erro reading temperature. %s", GetErrorString(res));
             TemperatureNP.setState(IPS_IDLE);
         }
+        else if (!m_TemperatureErrorReported)
+        {
+            LOGF_ERROR("Error reading temperature: %s. Further failures are logged at debug level until a reading succeeds.",
+                       GetErrorString(res));
+            m_TemperatureErrorReported = true;
+            TemperatureNP.setState(IPS_ALERT);
+        }
         else
         {
-            LOGF_ERROR("Erro reading temperature. %s", GetErrorString(res));
+            LOGF_DEBUG("Error reading temperature: %s", GetErrorString(res));
             TemperatureNP.setState(IPS_ALERT);
         }
         TemperatureNP.apply();
@@ -2651,9 +2673,13 @@ bool SBIGCCD::isExposureDone(INDI::CCDChip *targetChip)
 //==========================================================================
 
 int SBIGCCD::readoutCCD(uint16_t left, uint16_t top, uint16_t width, uint16_t height,
-                        uint16_t *buffer, INDI::CCDChip *targetChip)
+                        uint16_t *buffer, INDI::CCDChip *targetChip, int *rowsRead)
 {
     int h, ccd, binning, res;
+    if (rowsRead != nullptr)
+    {
+        *rowsRead = 0;
+    }
     if (targetChip == &PrimaryCCD)
     {
         ccd = CCD_IMAGING;
@@ -2687,13 +2713,31 @@ int SBIGCCD::readoutCCD(uint16_t left, uint16_t top, uint16_t width, uint16_t he
     rlp.readoutMode = binning;
     rlp.pixelStart  = left;
     rlp.pixelLength = width;
+    int lineRes = CE_NO_ERROR;
     for (h = 0; h < height; h++)
     {
-        ReadoutLine(&rlp, buffer + (h * width), false);
+        lineRes = ReadoutLine(&rlp, buffer + (h * width), false);
+        if (lineRes != CE_NO_ERROR)
+        {
+            LOGF_ERROR("%s readoutCCD - readout failed at row %d of %d (%s)",
+                       (targetChip == &PrimaryCCD) ? "Primary" : "Guide", h + 1, height, GetErrorString(lineRes));
+            break;
+        }
     }
+    if (rowsRead != nullptr)
+    {
+        *rowsRead = h;
+    }
+    // End the readout after a failed row as well, so the camera leaves readout mode.
     EndReadoutParams erp;
     erp.ccd = ccd;
-    if ((res = EndReadout(&erp)) != CE_NO_ERROR)
+    res = EndReadout(&erp);
+    if (lineRes != CE_NO_ERROR)
+    {
+        guard.unlock();
+        return lineRes;
+    }
+    if (res != CE_NO_ERROR)
     {
         LOGF_ERROR("%s readoutCCD - EndReadout error! (%s)",
                    (targetChip == &PrimaryCCD) ? "Primary" : "Guide", GetErrorString(res));

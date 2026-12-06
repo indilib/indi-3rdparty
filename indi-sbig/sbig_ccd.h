@@ -120,6 +120,9 @@ typedef unsigned long   ulong;            /* Short for unsigned long */
 
 class SBIGCCD : public INDI::CCD, public INDI::FilterInterface
 {
+        // Unit tests drive the readout path against a fake libsbig (tests/test_sbig_readout.cpp).
+        friend class SBIGCCDTest;
+
     public:
         SBIGCCD();
         virtual ~SBIGCCD() override;
@@ -273,6 +276,9 @@ class SBIGCCD : public INDI::CCD, public INDI::FilterInterface
         bool m_hasFilterWheel { false };
         bool m_hasAO { false };
 
+        // Set after a failed temperature reading has been reported, until a reading succeeds again.
+        bool m_TemperatureErrorReported { false };
+
         /////////////////////////////////////////////////////////////////////////////
         /// Threading Variables
         /////////////////////////////////////////////////////////////////////////////
@@ -407,8 +413,12 @@ class SBIGCCD : public INDI::CCD, public INDI::FilterInterface
         int getBinningMode(INDI::CCDChip *targetChip, int &binning);
         int getFrameType(INDI::CCDChip *targetChip, INDI::CCDChip::CCD_FRAME *frameType);
         int getShutterMode(INDI::CCDChip *targetChip, int &shutter);
+        /**
+         * @brief readoutCCD Read out a frame row by row. Stops at the first row that fails and ends the readout.
+         * @param rowsRead If not null, set to the number of rows read successfully.
+         */
         int readoutCCD(unsigned short left, unsigned short top, unsigned short width, unsigned short height,
-                       unsigned short *buffer, INDI::CCDChip *targetChip);
+                       unsigned short *buffer, INDI::CCDChip *targetChip, int *rowsRead = nullptr);
 
         /////////////////////////////////////////////////////////////////////////////
         /// Filter Wheel Functions
