@@ -6,6 +6,10 @@ set (SBIG_SOVERSION "4")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
 option(INDI_INSTALL_FIRMWARE "Install Firmware" On)
+# libsbig reads stfga.bin from /lib/firmware at runtime. Sandboxed packages (Flatpak) cannot
+# provide that path, so they install a copy under the data directory, which indi_sbig_ccd uses
+# when /lib/firmware/stfga.bin is missing.
+option(SBIG_INSTALL_FPGA_DATA "Install stfga.bin to share/indi/sbig for sandboxed packages" Off)
 
 list (APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake_modules/")
 list (APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake_modules/")
@@ -51,6 +55,10 @@ install (FILES sbigudrv.h DESTINATION include/libsbig)
 # Install firmware
 IF (INDI_INSTALL_FIRMWARE)
   install (FILES sbigucam.hex sbiglcam.hex sbigfcam.hex sbigpcam.hex stfga.bin DESTINATION ${FIRMWARE_INSTALL_DIR})
+ENDIF()
+
+IF (SBIG_INSTALL_FPGA_DATA)
+  install (FILES stfga.bin DESTINATION ${CMAKE_INSTALL_DATADIR}/indi/sbig)
 ENDIF()
 
 # Install library
