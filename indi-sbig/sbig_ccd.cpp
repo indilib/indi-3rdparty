@@ -31,6 +31,7 @@
  */
 
 #include "sbig_ccd.h"
+#include "sbig_fpga.h"
 
 #include <eventloop.h>
 
@@ -893,6 +894,16 @@ bool SBIGCCD::Connect()
     SetCCDCapability(cap);
 
     m_hasAO = AoCenter() == CE_NO_ERROR;
+
+#ifdef __linux__
+    // libsbig uploads stfga.bin at connect when it can read it, and skips it silently otherwise.
+    std::string fpgaPath;
+    if (sbig_fpga::findFile(fpgaPath))
+        LOGF_DEBUG("SBIG FPGA file: %s", fpgaPath.c_str());
+    else
+        LOGF_WARN("SBIG FPGA file stfga.bin was not found at %s or %s. Some cameras, such as the ST-8300, "
+                  "cannot read out images without it.", sbig_fpga::VendorPath, sbig_fpga::fallbackPath());
+#endif
 
     return true;
 }

@@ -6,5 +6,7 @@
 /* Define Driver version */
 #define SBIG_VERSION_MAJOR @SBIG_VERSION_MAJOR@
 #define SBIG_VERSION_MINOR @SBIG_VERSION_MINOR@
+/* Copy of the FPGA file stfga.bin installed by libsbig with SBIG_INSTALL_FPGA_DATA */
+#define SBIG_FPGA_DATA_PATH "@SBIG_FPGA_DATA_PATH@"
 
 #endif // CONFIG_H
