@@ -6,7 +6,7 @@ LIST(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake_modules/")
 include(GNUInstallDirs)
 
 set (AAG_VERSION_MAJOR 1)
-set (AAG_VERSION_MINOR 10)
+set (AAG_VERSION_MINOR 11)
 
 find_package(INDI REQUIRED)
 find_package(Threads REQUIRED)
@@ -54,6 +54,10 @@ if (INDI_BUILD_UNITTESTS)
     add_executable(test_aagcloudwatcher_ng_ambient test_ambient_source.cpp)
     target_link_libraries(test_aagcloudwatcher_ng_ambient ${GTEST_BOTH_LIBRARIES} Threads::Threads)
     add_test(NAME test_aagcloudwatcher_ng_ambient COMMAND test_aagcloudwatcher_ng_ambient)
+
+    add_executable(test_aagcloudwatcher_ng_switch test_switch_status.cpp)
+    target_link_libraries(test_aagcloudwatcher_ng_switch ${GTEST_BOTH_LIBRARIES} Threads::Threads)
+    add_test(NAME test_aagcloudwatcher_ng_switch COMMAND test_aagcloudwatcher_ng_switch)
 endif ()
 
 install(TARGETS indi_aagcloudwatcher_ng RUNTIME DESTINATION bin)
