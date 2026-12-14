@@ -27,6 +27,7 @@
 
 #include "config.h"
 #include "ambient_source.h"
+#include "switch_status.h"
 
 #include <cstring>
 #include <cmath>
@@ -922,9 +923,11 @@ bool AAGCloudWatcher::sendData()
     nvpS.setState(IPS_OK);
     nvpS.apply();
 
-    auto svpSw = getSwitch("deviceSwitch");
-    svpSw[0].setState((data.switchStatus == 1) ? ISS_OFF : ISS_ON);
-    svpSw[1].setState((data.switchStatus == 1) ? ISS_ON : ISS_OFF);
+    // Show the switch as the unit reports it: F! answers "!X" when open, "!Y" when closed.
+    auto svpSw      = getSwitch("deviceSwitch");
+    bool switchOpen = AAG::isSwitchShownOpen(data.switchStatus);
+    svpSw[0].setState(switchOpen ? ISS_ON : ISS_OFF); // open
+    svpSw[1].setState(switchOpen ? ISS_OFF : ISS_ON); // close
     svpSw.setState(IPS_OK);
     svpSw.apply();
 

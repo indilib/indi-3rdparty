@@ -24,6 +24,7 @@
 */
 
 #include "CloudWatcherController_ng.h"
+#include "switch_status.h"
 
 #include "indicom.h"
 #include "indiweather.h"
@@ -663,15 +664,7 @@ bool CloudWatcherController::getSwitchStatus(int *switchStatus) // CW Get Switch
         return false;
     }
 
-    if (inputBuffer[1] == 'X')
-    {
-        *switchStatus = 1;
-    }
-    else if (inputBuffer[1] == 'Y')
-    {
-        *switchStatus = 0;
-    }
-    else
+    if (!AAG::switchStatusFromAnswer(inputBuffer[1], *switchStatus))
     {
         LOGF_DEBUG("switch status not X or Y, was '%c'", inputBuffer[1]);
         return false;
