@@ -84,6 +84,12 @@ CelestronAUX::CelestronAUX()
     m_GuideRATimer.setSingleShot(true);
     m_GuideRATimer.callOnTimeout([this]()
     {
+        if (m_GuideRemainingMs[AXIS_RA] > 0)
+        {
+            sendGuideChunk(AXIS_RA);
+            return;
+        }
+
         // restore the configured normal guiding mode / rate.
         this->restoreTrackingRateMode(AXIS_AZ);
 
@@ -97,6 +103,12 @@ CelestronAUX::CelestronAUX()
     m_GuideDETimer.setSingleShot(true);
     m_GuideDETimer.callOnTimeout([this]()
     {
+        if (m_GuideRemainingMs[AXIS_DE] > 0)
+        {
+            sendGuideChunk(AXIS_DE);
+            return;
+        }
+
         // restore the configured normal guiding mode / rate.
         this->restoreTrackingRateMode(AXIS_ALT);
 
@@ -511,44 +523,59 @@ bool CelestronAUX::initProperties()
 /////////////////////////////////////////////////////////////////////////////////////
 ///
 /////////////////////////////////////////////////////////////////////////////////////
+CelestronAUX::MountModelInfo CelestronAUX::mountModelInfo(uint16_t model)
+{
+    // From CPWI's celestron_mounts.csv: name, GEM, can go on a wedge, has a battery.
+    static const MountModelInfo models[] =
+    {
+        {"Unknown", false, false, false},          // 0
+        {"Nexstar GPS", false, true, false},       // 1
+        {"Nexstar GPS", false, true, false},       // 2
+        {"Nexstar i", false, true, false},         // 3
+        {"Nexstar SE", false, true, false},        // 4
+        {"CGE", true, false, false},               // 5
+        {"Advanced GT", true, false, false},       // 6
+        {"Nexstar SLT", false, false, false},      // 7
+        {"Legend", true, false, false},            // 8
+        {"CPC", false, true, false},               // 9
+        {"GT", false, false, false},               // 10
+        {"4/5SE", false, true, false},             // 11
+        {"6/8SE", false, true, false},             // 12
+        {"CGE Pro", true, false, false},           // 13
+        {"CGEM", true, false, false},              // 14
+        {"LCM", false, false, false},              // 15
+        {"SkyProdigy", false, false, false},       // 16
+        {"CPC Deluxe", false, true, false},        // 17
+        {"GT Series", false, false, false},        // 18
+        {"StarSeeker", false, false, false},       // 19
+        {"AVX", true, false, false},               // 20
+        {"Cosmos", false, false, false},           // 21
+        {"Nexstar Evolution", false, true, true},  // 22
+        {"CGX", true, false, false},               // 23
+        {"CGXL", true, false, false},              // 24
+        {"AstroFi", false, false, false},          // 25
+        {"SkyWatcher Alt-Az", false, true, false}, // 26
+        {"SkyWatcher EQ", true, false, false},     // 27
+        {"SkyWatcher Combo", false, false, false}, // 28
+        {"Origin", false, true, true},             // 29
+        {"Harmony", true, false, false},           // 30
+    };
+
+    // The Nexstar GPS replies with 0x0001 instead of a model id in the high byte.
+    const unsigned id = (model == MountVersion::GPS_Nexstar) ? 1 : (model >> 8);
+    if (id < sizeof(models) / sizeof(models[0]))
+        return models[id];
+    return models[0];
+}
+
+bool CelestronAUX::hasBattery() const
+{
+    return mountModelInfo(m_ModelVersion).hasBattery || m_BATVersion[0] || m_BATVersion[1];
+}
+
 void CelestronAUX::formatModelString(char *s, int n, uint16_t model)
 {
-    if (model == MountVersion::GPS_Nexstar)
-        snprintf(s, n, "Nexstar GPS");
-    else if (model == MountVersion::SLT_Nexstar)
-        snprintf(s, n, "Nexstar SLT");
-    else if (model == MountVersion::SE_5_4)
-        snprintf(s, n, "4/5SE");
-    else if (model == MountVersion::SE_8_6)
-        snprintf(s, n, "6/8SE");
-    else if (model == MountVersion::CPC_Deluxe)
-        snprintf(s, n, "CPC Deluxe");
-    else if (model == MountVersion::Series_GT)
-        snprintf(s, n, "GT Series");
-    else if (model == MountVersion::AVX)
-        snprintf(s, n, "AVX");
-    else if (model == MountVersion::Evolution_Nexstar)
-        snprintf(s, n, "Nexstar Evolution");
-    else if (model == MountVersion::CGX)
-        snprintf(s, n, "CGX");
-    else
-        snprintf(s, n, "Unknown");
-    /* TODO: Missing xx needs to be infered.
-      0x05xx : 'CGE',
-      0x06xx : 'Advanced GT'
-      0x09xx : 'CPC',
-      0x0axx : 'GT',
-      0x0dxx : 'CGE Pro',
-      0x0exx : 'CGEM DX',
-      0x0fxx : 'LCM',
-      0x10xx : 'Skyprodigy',
-      0x13xx : 'Starseeker',
-      0x15xx : 'Cosmos',
-      0x18xx : 'CGXL',
-      0x19xx : 'Astrofi',
-      0x1axx : 'SkyWatcher'
-      and more ...
-     */
+    snprintf(s, n, "%s", mountModelInfo(model).name);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////
@@ -621,6 +648,26 @@ bool CelestronAUX::updateProperties()
         getModel(AZM);
         getVersions();
 
+        auto atLeast650 = [](const uint8_t *v)
+        {
+            const bool unknown = !(v[0] || v[1] || v[2] || v[3]);
+            return unknown || v[0] > 6 || (v[0] == 6 && v[1] >= 50);
+        };
+        m_HasAuxGuide = atLeast650(m_AzimuthVersion) && atLeast650(m_AltitudeVersion);
+        if (!m_HasAuxGuide && m_GuideMode == GUIDE_BY_PULSE)
+            LOG_INFO("Motor firmware is older than 6.50 and has no AUX guide command: guiding by rate shift.");
+
+        const MountModelInfo modelInfo = mountModelInfo(m_ModelVersion);
+        if (m_ModelVersion != 0)
+        {
+            if (modelInfo.isGem && m_MountType != EQ_GEM)
+                LOGF_WARN("%s is a German equatorial mount, but the mount type is not set to EQ GEM.", modelInfo.name);
+            else if (!modelInfo.isGem && m_MountType == EQ_GEM)
+                LOGF_WARN("%s is not a German equatorial mount, but the mount type is set to EQ GEM.", modelInfo.name);
+            else if (m_MountType == EQ_FORK && !modelInfo.canDoWedge)
+                LOGF_WARN("%s cannot be mounted on a wedge, but the mount type is set to EQ fork.", modelInfo.name);
+        }
+
         // Display firmware versions - only for detected devices
         struct FWInfo { const char *name; const char *label; uint8_t *ver; };
         std::vector<FWInfo> detected;
@@ -665,7 +712,7 @@ bool CelestronAUX::updateProperties()
         }
         
         // Battery and Power is defined only for mounts that detect/support it.
-        if (m_ModelVersion == MountVersion::Evolution_Nexstar || (m_BATVersion[0] || m_BATVersion[1]))
+        if (hasBattery())
         {
             defineProperty(BatteryStatusTP);
             getBatteryStatus();
@@ -784,6 +831,7 @@ bool CelestronAUX::updateProperties()
         GI::updateProperties();
         deleteProperty(GuideRateNP);
         deleteProperty(GuidePulseMode);
+        m_GuideRemainingMs[AXIS_RA] = m_GuideRemainingMs[AXIS_DE] = 0;
 
         if (m_MountType == ALT_AZ)
         {
@@ -1141,6 +1189,8 @@ bool CelestronAUX::ISNewSwitch(const char *dev, const char *name, ISState *state
             GuidePulseMode.apply();
             saveConfig(GuidePulseMode);
             m_GuideMode = (GuidePulseMode[PULSE_MODE_PULSE].s == ISS_ON) ? GUIDE_BY_PULSE : GUIDE_BY_RATE_SHIFT;
+            if (m_GuideMode == GUIDE_BY_PULSE && !m_HasAuxGuide)
+                LOG_WARN("Motor firmware is older than 6.50 and has no AUX guide command: guiding by rate shift.");
             return true;
         }
 
@@ -1441,18 +1491,12 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
     // For Equatorial mounts, use regular guiding.
     if (m_MountType != ALT_AZ)
     {
-        if (m_GuideMode == GUIDE_BY_PULSE) {
-            const uint8_t ticks = std::min(255u, ms / 10);
-            AUXBuffer data(2);
-            data[0] = rate;
-            data[1] = ticks;
-            AUXCommand cmd(MC_AUX_GUIDE, APP, axis == AXIS_DE ? ALT : AZM, data);
-            if (axis == AXIS_DE)
-                m_GuideDETimer.start(ticks * 10);
-            else
-                m_GuideRATimer.start(ticks * 10);
-            return sendAUXCommand(cmd);
-        } else if (m_GuideMode == GUIDE_BY_RATE_SHIFT) {
+        const GuidingMode mode = (m_GuideMode == GUIDE_BY_PULSE && !m_HasAuxGuide) ? GUIDE_BY_RATE_SHIFT : m_GuideMode;
+        if (mode == GUIDE_BY_PULSE) {
+            m_GuideRemainingMs[axis] = ms;
+            m_GuidePulseRate[axis] = rate;
+            return sendGuideChunk(axis);
+        } else if (mode == GUIDE_BY_RATE_SHIFT) {
             // calc rate shift & new rate
             const double rate_shift = TRACKRATE_SIDEREAL * ((double)rate / 100.0);
             const double new_rate = this->m_TrackRates[axis] + rate_shift;
@@ -1482,6 +1526,25 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
 
     return true;
 }
+/////////////////////////////////////////////////////////////////////////////////////
+/// Send the next MC_AUX_GUIDE pulse of at most 2.55 s; the guide timer sends the rest.
+/////////////////////////////////////////////////////////////////////////////////////
+bool CelestronAUX::sendGuideChunk(INDI_EQ_AXIS axis)
+{
+    const uint32_t chunkMs = std::min(2550u, m_GuideRemainingMs[axis]);
+    m_GuideRemainingMs[axis] -= chunkMs;
+    const uint8_t ticks = static_cast<uint8_t>(chunkMs / 10);
+    AUXBuffer data(2);
+    data[0] = m_GuidePulseRate[axis];
+    data[1] = ticks;
+    AUXCommand cmd(MC_AUX_GUIDE, APP, axis == AXIS_DE ? ALT : AZM, data);
+    if (axis == AXIS_DE)
+        m_GuideDETimer.start(chunkMs);
+    else
+        m_GuideRATimer.start(chunkMs);
+    return sendAUXCommand(cmd);
+}
+
 /////////////////////////////////////////////////////////////////////////////////////
 ///
 /////////////////////////////////////////////////////////////////////////////////////
@@ -2092,7 +2155,7 @@ void CelestronAUX::TimerHit()
 {
     INDI::Telescope::TimerHit();
 
-    if (isConnected() && (m_ModelVersion == MountVersion::Evolution_Nexstar || m_BATVersion[0] || m_BATVersion[1]))
+    if (isConnected() && hasBattery())
     {
         struct timeval now;
         gettimeofday(&now, nullptr);

@@ -312,6 +312,14 @@ class CelestronAUX :
         // Should we guid by using PULSE command or by updating temporarly the GUIDING
         GuidingMode m_GuideMode = GUIDE_BY_PULSE;
 
+        // MC_AUX_GUIDE needs motor firmware 6.50 or later on both axes; older firmware guides by rate shift.
+        bool m_HasAuxGuide {true};
+
+        // MC_AUX_GUIDE pulses last at most 2.55 s; longer pulses are sent in chunks (indexed by INDI_EQ_AXIS).
+        uint32_t m_GuideRemainingMs[2] {0, 0};
+        int8_t m_GuidePulseRate[2] {0, 0};
+        bool sendGuideChunk(INDI_EQ_AXIS axis);
+
         TelescopePierSide m_TargetPierSide {PIER_UNKNOWN};
 
         // Tracking targets
@@ -341,6 +349,17 @@ class CelestronAUX :
         bool processResponse(AUXCommand &cmd);
         int sendBuffer(AUXBuffer buf);
         void formatModelString(char *s, int n, uint16_t model);
+
+        /// Capabilities of a mount model, indexed by the high byte of the MC_GET_MODEL reply.
+        struct MountModelInfo
+        {
+            const char *name;
+            bool isGem;
+            bool canDoWedge;
+            bool hasBattery;
+        };
+        static MountModelInfo mountModelInfo(uint16_t model);
+        bool hasBattery() const;
         void formatVersionString(char *s, int n, uint8_t *verBuf);
 
         // GPS Emulation
