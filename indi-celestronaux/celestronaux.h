@@ -341,6 +341,20 @@ class CelestronAUX :
         bool processResponse(AUXCommand &cmd);
         int sendBuffer(AUXBuffer buf);
         void formatModelString(char *s, int n, uint16_t model);
+
+        /// Capabilities of a mount model, indexed by the high byte of the MC_GET_MODEL reply.
+        struct MountModelInfo
+        {
+            const char *name;
+            bool isGem;
+            bool canDoWedge;
+            bool hasBattery;
+        };
+        static MountModelInfo mountModelInfo(uint16_t model);
+        // Index into the model table, or 0 when the model is not in it.
+        static unsigned mountModelIndex(uint16_t model);
+        static const MountModelInfo s_MountModels[];
+        bool hasBattery() const;
         void formatVersionString(char *s, int n, uint8_t *verBuf);
 
         // GPS Emulation
@@ -407,7 +421,10 @@ class CelestronAUX :
         INDI::PropertyText BatteryStatusTP {3};
         enum { BATT_LEVEL, BATT_VOLTAGE, BATT_STATUS };
         bool getBatteryStatus();
-        struct timeval lastBatteryUpdate {0, 0};
+        struct timeval lastBatteryUpdate
+        {
+            0, 0
+        };
 
         // Mount Cord wrap Toogle
         INDI::PropertySwitch CordWrapToggleSP {2};
@@ -514,7 +531,7 @@ class CelestronAUX :
 
         // Measured rate that would result in 1 step/sec - only approximate
         // static constexpr uint32_t GAIN_STEPS {80};
-        
+
         // Rate based on geometric analysis and testing against SkySafari 7, simulator and real mount:
         // Logical unit for guiding commands is 1/1024 arcsec/sec.
         // Steps per arcsecond = 16777216 / (360 * 3600) = 16777216 / 1296000
