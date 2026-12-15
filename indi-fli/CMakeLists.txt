@@ -12,7 +12,7 @@ find_package(ZLIB REQUIRED)
 find_package(FLIPRO)
 
 set (FLI_CCD_VERSION_MAJOR 2)
-set (FLI_CCD_VERSION_MINOR 0)
+set (FLI_CCD_VERSION_MINOR 1)
 
 OPTION (LEGACY_MODE "Build Legacy Mode" OFF)
 
