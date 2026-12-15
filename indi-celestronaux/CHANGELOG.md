@@ -1,5 +1,12 @@
 # Changelog - indi-celestronaux System Tests
 
+## [2026-12-15] - Version 1.9.0 - Mount Model Table, Firmware-Gated Guiding, Long Pulses
+- **Full mount model table** taken from CPWI's `celestron_mounts.csv` (CPWI 2.5.10.3), giving model names, GEM/Alt-Az type and battery support
+- **Mount-type warnings**: warns when the configured mount type contradicts the detected model
+- **Firmware-gated pulse guiding**: motor firmware older than 6.12 on either axis (the cutoff INDI Core's `celestrongps` uses) falls back to rate-shift guiding, with a log message
+- **Long guide pulses**: pulses over 2.55 s are sent as consecutive `MC_AUX_GUIDE` chunks. Abort, Park or a goto stops any remaining chunks
+- **Battery polling**: battery status is queried every 30 s on mounts that report a battery
+
 ## [2026-07-20 20:15] - Version 1.7.0 - CP210x DTR/RTS Reset Fix
 - **Fixed CP210x microcontroller reset issue** on ESP32-based mounts (HBG3 adapter)
 - Added `configureSerialPort()` method to set `CLOCAL` (no DTR/RTS assert on open), `~HUPCL` (no DTR/RTS drop on close), and conditional `CRTSCTS`

@@ -84,11 +84,13 @@ CelestronAUX::CelestronAUX()
     m_GuideRATimer.setSingleShot(true);
     m_GuideRATimer.callOnTimeout([this]()
     {
-        if (m_GuideRemainingMs[AXIS_RA] > 0)
+        // Continue a long pulse only while the mount is still tracking.
+        if (m_GuideRemainingMs[AXIS_RA] > 0 && TrackState == SCOPE_TRACKING)
         {
             sendGuideChunk(AXIS_RA);
             return;
         }
+        m_GuideRemainingMs[AXIS_RA] = 0;
 
         // restore the configured normal guiding mode / rate.
         this->restoreTrackingRateMode(AXIS_AZ);
@@ -103,11 +105,13 @@ CelestronAUX::CelestronAUX()
     m_GuideDETimer.setSingleShot(true);
     m_GuideDETimer.callOnTimeout([this]()
     {
-        if (m_GuideRemainingMs[AXIS_DE] > 0)
+        // Continue a long pulse only while the mount is still tracking.
+        if (m_GuideRemainingMs[AXIS_DE] > 0 && TrackState == SCOPE_TRACKING)
         {
             sendGuideChunk(AXIS_DE);
             return;
         }
+        m_GuideRemainingMs[AXIS_DE] = 0;
 
         // restore the configured normal guiding mode / rate.
         this->restoreTrackingRateMode(AXIS_ALT);
@@ -523,49 +527,52 @@ bool CelestronAUX::initProperties()
 /////////////////////////////////////////////////////////////////////////////////////
 ///
 /////////////////////////////////////////////////////////////////////////////////////
-CelestronAUX::MountModelInfo CelestronAUX::mountModelInfo(uint16_t model)
+// From CPWI 2.5.10.3's celestron_mounts.csv: name, GEM, can go on a wedge, has a battery.
+const CelestronAUX::MountModelInfo CelestronAUX::s_MountModels[] =
 {
-    // From CPWI's celestron_mounts.csv: name, GEM, can go on a wedge, has a battery.
-    static const MountModelInfo models[] =
-    {
-        {"Unknown", false, false, false},          // 0
-        {"Nexstar GPS", false, true, false},       // 1
-        {"Nexstar GPS", false, true, false},       // 2
-        {"Nexstar i", false, true, false},         // 3
-        {"Nexstar SE", false, true, false},        // 4
-        {"CGE", true, false, false},               // 5
-        {"Advanced GT", true, false, false},       // 6
-        {"Nexstar SLT", false, false, false},      // 7
-        {"Legend", true, false, false},            // 8
-        {"CPC", false, true, false},               // 9
-        {"GT", false, false, false},               // 10
-        {"4/5SE", false, true, false},             // 11
-        {"6/8SE", false, true, false},             // 12
-        {"CGE Pro", true, false, false},           // 13
-        {"CGEM", true, false, false},              // 14
-        {"LCM", false, false, false},              // 15
-        {"SkyProdigy", false, false, false},       // 16
-        {"CPC Deluxe", false, true, false},        // 17
-        {"GT Series", false, false, false},        // 18
-        {"StarSeeker", false, false, false},       // 19
-        {"AVX", true, false, false},               // 20
-        {"Cosmos", false, false, false},           // 21
-        {"Nexstar Evolution", false, true, true},  // 22
-        {"CGX", true, false, false},               // 23
-        {"CGXL", true, false, false},              // 24
-        {"AstroFi", false, false, false},          // 25
-        {"SkyWatcher Alt-Az", false, true, false}, // 26
-        {"SkyWatcher EQ", true, false, false},     // 27
-        {"SkyWatcher Combo", false, false, false}, // 28
-        {"Origin", false, true, true},             // 29
-        {"Harmony", true, false, false},           // 30
-    };
+    {"Unknown", false, false, false},          // 0
+    {"Nexstar GPS", false, true, false},       // 1
+    {"Nexstar GPS", false, true, false},       // 2
+    {"Nexstar i", false, true, false},         // 3
+    {"Nexstar SE", false, true, false},        // 4
+    {"CGE", true, false, false},               // 5
+    {"Advanced GT", true, false, false},       // 6
+    {"Nexstar SLT", false, false, false},      // 7
+    {"Legend", true, false, false},            // 8
+    {"CPC", false, true, false},               // 9
+    {"GT", false, false, false},               // 10
+    {"4/5SE", false, true, false},             // 11
+    {"6/8SE", false, true, false},             // 12
+    {"CGE Pro", true, false, false},           // 13
+    {"CGEM", true, false, false},              // 14
+    {"LCM", false, false, false},              // 15
+    {"SkyProdigy", false, false, false},       // 16
+    {"CPC Deluxe", false, true, false},        // 17
+    {"GT Series", false, false, false},        // 18
+    {"StarSeeker", false, false, false},       // 19
+    {"AVX", true, false, false},               // 20
+    {"Cosmos", false, false, false},           // 21
+    {"Nexstar Evolution", false, true, true},  // 22
+    {"CGX", true, false, false},               // 23
+    {"CGXL", true, false, false},              // 24
+    {"AstroFi", false, false, false},          // 25
+    {"SkyWatcher Alt-Az", false, true, false}, // 26
+    {"SkyWatcher EQ", true, false, false},     // 27
+    {"SkyWatcher Combo", false, false, false}, // 28
+    {"Origin", false, true, false},            // 29
+    {"Harmony", true, false, false},           // 30
+};
 
+unsigned CelestronAUX::mountModelIndex(uint16_t model)
+{
     // The Nexstar GPS replies with 0x0001 instead of a model id in the high byte.
     const unsigned id = (model == MountVersion::GPS_Nexstar) ? 1 : (model >> 8);
-    if (id < sizeof(models) / sizeof(models[0]))
-        return models[id];
-    return models[0];
+    return (id < sizeof(s_MountModels) / sizeof(s_MountModels[0])) ? id : 0;
+}
+
+CelestronAUX::MountModelInfo CelestronAUX::mountModelInfo(uint16_t model)
+{
+    return s_MountModels[mountModelIndex(model)];
 }
 
 bool CelestronAUX::hasBattery() const
@@ -648,17 +655,18 @@ bool CelestronAUX::updateProperties()
         getModel(AZM);
         getVersions();
 
-        auto atLeast650 = [](const uint8_t *v)
+        auto atLeast612 = [](const uint8_t *v)
         {
             const bool unknown = !(v[0] || v[1] || v[2] || v[3]);
-            return unknown || v[0] > 6 || (v[0] == 6 && v[1] >= 50);
+            return unknown || v[0] > 6 || (v[0] == 6 && v[1] >= 12);
         };
-        m_HasAuxGuide = atLeast650(m_AzimuthVersion) && atLeast650(m_AltitudeVersion);
+        m_HasAuxGuide = atLeast612(m_AzimuthVersion) && atLeast612(m_AltitudeVersion);
         if (!m_HasAuxGuide && m_GuideMode == GUIDE_BY_PULSE)
-            LOG_INFO("Motor firmware is older than 6.50 and has no AUX guide command: guiding by rate shift.");
+            LOG_INFO("Motor firmware is older than 6.12 and has no AUX guide command: guiding by rate shift.");
 
         const MountModelInfo modelInfo = mountModelInfo(m_ModelVersion);
-        if (m_ModelVersion != 0)
+        // Only check the mount type against models listed in the table.
+        if (mountModelIndex(m_ModelVersion) != 0)
         {
             if (modelInfo.isGem && m_MountType != EQ_GEM)
                 LOGF_WARN("%s is a German equatorial mount, but the mount type is not set to EQ GEM.", modelInfo.name);
@@ -669,7 +677,12 @@ bool CelestronAUX::updateProperties()
         }
 
         // Display firmware versions - only for detected devices
-        struct FWInfo { const char *name; const char *label; uint8_t *ver; };
+        struct FWInfo
+        {
+            const char *name;
+            const char *label;
+            uint8_t *ver;
+        };
         std::vector<FWInfo> detected;
 
         char modelText[24] = {0};
@@ -704,13 +717,13 @@ bool CelestronAUX::updateProperties()
                     strncpy(fwText, modelText, sizeof(fwText));
                 else
                     formatVersionString(fwText, sizeof(fwText), detected[i].ver);
-                
+
                 FirmwareTP[i].fill(detected[i].name, detected[i].label, fwText);
             }
             FirmwareTP.fill(getDeviceName(), "Firmware Info", "Firmware Info", MOUNTINFO_TAB, IP_RO, 0, IPS_IDLE);
             defineProperty(FirmwareTP);
         }
-        
+
         // Battery and Power is defined only for mounts that detect/support it.
         if (hasBattery())
         {
@@ -1190,7 +1203,7 @@ bool CelestronAUX::ISNewSwitch(const char *dev, const char *name, ISState *state
             saveConfig(GuidePulseMode);
             m_GuideMode = (GuidePulseMode[PULSE_MODE_PULSE].s == ISS_ON) ? GUIDE_BY_PULSE : GUIDE_BY_RATE_SHIFT;
             if (m_GuideMode == GUIDE_BY_PULSE && !m_HasAuxGuide)
-                LOG_WARN("Motor firmware is older than 6.50 and has no AUX guide command: guiding by rate shift.");
+                LOG_WARN("Motor firmware is older than 6.12 and has no AUX guide command: guiding by rate shift.");
             return true;
         }
 
@@ -1492,11 +1505,14 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
     if (m_MountType != ALT_AZ)
     {
         const GuidingMode mode = (m_GuideMode == GUIDE_BY_PULSE && !m_HasAuxGuide) ? GUIDE_BY_RATE_SHIFT : m_GuideMode;
-        if (mode == GUIDE_BY_PULSE) {
+        if (mode == GUIDE_BY_PULSE)
+        {
             m_GuideRemainingMs[axis] = ms;
             m_GuidePulseRate[axis] = rate;
             return sendGuideChunk(axis);
-        } else if (mode == GUIDE_BY_RATE_SHIFT) {
+        }
+        else if (mode == GUIDE_BY_RATE_SHIFT)
+        {
             // calc rate shift & new rate
             const double rate_shift = TRACKRATE_SIDEREAL * ((double)rate / 100.0);
             const double new_rate = this->m_TrackRates[axis] + rate_shift;
@@ -1513,7 +1529,9 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
 
             //finished
             return status;
-        } else {
+        }
+        else
+        {
             return false;
         }
     }
@@ -3070,6 +3088,25 @@ bool CelestronAUX::Abort()
     stopAxis(AXIS_ALT);
     m_GuideOffset[AXIS_AZ] = m_GuideOffset[AXIS_ALT] = 0;
     TrackState = SCOPE_IDLE;
+
+    // Cancel any guide pulse in progress so no further MC_AUX_GUIDE chunks are sent.
+    m_GuideRemainingMs[AXIS_RA] = m_GuideRemainingMs[AXIS_DE] = 0;
+    m_GuideRATimer.stop();
+    m_GuideDETimer.stop();
+    if (GuideWENP.getState() == IPS_BUSY)
+    {
+        GuideWENP[0].setValue(0);
+        GuideWENP[1].setValue(0);
+        GuideWENP.setState(IPS_IDLE);
+        GuideWENP.apply();
+    }
+    if (GuideNSNP.getState() == IPS_BUSY)
+    {
+        GuideNSNP[0].setValue(0);
+        GuideNSNP[1].setValue(0);
+        GuideNSNP.setState(IPS_IDLE);
+        GuideNSNP.apply();
+    }
 
     if (HorizontalCoordsNP.getState() != IPS_IDLE)
     {
