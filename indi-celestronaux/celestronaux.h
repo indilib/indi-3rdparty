@@ -350,20 +350,6 @@ class CelestronAUX :
         bool processResponse(AUXCommand &cmd);
         int sendBuffer(AUXBuffer buf);
         void formatModelString(char *s, int n, uint16_t model);
-
-        /// Capabilities of a mount model, indexed by the high byte of the MC_GET_MODEL reply.
-        struct MountModelInfo
-        {
-            const char *name;
-            bool isGem;
-            bool canDoWedge;
-            bool hasBattery;
-        };
-        static MountModelInfo mountModelInfo(uint16_t model);
-        // Index into the model table, or 0 when the model is not in it.
-        static unsigned mountModelIndex(uint16_t model);
-        static const MountModelInfo s_MountModels[];
-        bool hasBattery() const;
         void formatVersionString(char *s, int n, uint8_t *verBuf);
 
         // GPS Emulation
