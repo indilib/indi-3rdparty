@@ -107,3 +107,13 @@ else()
 endif()
 
 endif (FLIPRO_FOUND)
+
+if (INDI_BUILD_UNITTESTS)
+    enable_testing()
+    find_package(GTest REQUIRED)
+    include_directories(${GTEST_INCLUDE_DIRS})
+
+    add_executable(test-kepler-rows test_kepler_rows.cpp)
+    target_link_libraries(test-kepler-rows ${GTEST_BOTH_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+    add_test(run-kepler-rows-tests test-kepler-rows)
+endif()
