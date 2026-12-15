@@ -229,16 +229,18 @@ void Kepler::workerExposure(const std::atomic_bool &isAboutToQuit, float duratio
                 break;
         }
 
-        // Unpacked rows can include pre and post row reference pixels (e.g. GSENSE6060), even with
-        // dummy pixels disabled. The frame meta data gives their count. Remove them so each row is the frame width.
-        FPROMETAVALUE preRef = {}, postRef = {};
-        if (image && metaData && FPROFrame_MetaValueInitBin(metaData, fproUnpacked.uiMetaDataSize) >= 0
+        // Unpacked rows can include pre and post row reference pixels (e.g. GSENSE6060), even with dummy pixels
+        // disabled. Cameras without column ROI support also send full sensor rows. Copy only the frame columns.
+        FPROMETAVALUE preRef = {}, startColumn = {};
+        const uint64_t width = PrimaryCCD.getSubW() / PrimaryCCD.getBinX();
+        const uint64_t height = PrimaryCCD.getSubH() / PrimaryCCD.getBinY();
+        if (image && metaData && height > 0 && FPROFrame_MetaValueInitBin(metaData, fproUnpacked.uiMetaDataSize) >= 0
                 && FPROFrame_MetaValueGet(FPRO_META_KEYS::META_KEY_PRE_REFERENCE_PIXELS_PER_ROW, &preRef) >= 0
-                && FPROFrame_MetaValueGet(FPRO_META_KEYS::META_KEY_POST_REFERENCE_PIXELS_PER_ROW, &postRef) >= 0)
+                && FPROFrame_MetaValueGet(FPRO_META_KEYS::META_KEY_IMAGE_START_COLUMN, &startColumn) >= 0)
         {
-            const uint64_t width = PrimaryCCD.getSubW() / PrimaryCCD.getBinX();
-            const uint64_t pre = static_cast<uint64_t>(preRef.dblValue), post = static_cast<uint64_t>(postRef.dblValue);
-            pixels = extractRowPixels(image, pixels, pre + width + post, pre, width);
+            const double offset = preRef.dblValue + PrimaryCCD.getSubX() / PrimaryCCD.getBinX() - startColumn.dblValue;
+            if (offset >= 0)
+                pixels = extractRowPixels(image, pixels, pixels / height, static_cast<uint64_t>(offset), width);
         }
 
         PrimaryCCD.setFrameBuffer(reinterpret_cast<uint8_t*>(image));
