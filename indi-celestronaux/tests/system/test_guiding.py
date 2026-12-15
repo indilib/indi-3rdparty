@@ -89,26 +89,33 @@ class AuxRecordingProxy:
         )
 
     async def _pump(self, reader, writer, handle):
+        # Bytes are forwarded as they arrive; packets are parsed from a copy, so a
+        # misframed packet can only spoil the record, never the connection.
         rest = b""
         try:
             while data := await reader.read(4096):
                 packets, rest = split_packets(rest + data)
                 for p in packets:
-                    writer.write(bytes(handle(p)))
+                    if len(p) >= 6:
+                        data = handle(p, data)
+                writer.write(data)
                 await writer.drain()
         finally:
             writer.close()
 
-    def _from_driver(self, p):
+    def _from_driver(self, p, data):
         self.sent.append((time.monotonic(), p[2], p[3], p[4], bytes(p[5:-1])))
-        return p
+        return data
 
-    def _from_mount(self, p):
+    def _from_mount(self, p, data):
         # Rewrite motor firmware replies (GET_VER from AZM/ALT to APP).
-        if self.motor_version and p[4] == GET_VER and p[2] in (AZM, ALT) and p[3] == APP and p[1] == 7:
-            p[5:9] = bytes(self.motor_version)
-            p[-1] = checksum(p)
-        return p
+        if (self.motor_version and len(p) == 10 and p[4] == GET_VER
+                and p[2] in (AZM, ALT) and p[3] == APP):
+            fake = bytearray(p)
+            fake[5:9] = bytes(self.motor_version)
+            fake[-1] = checksum(fake)
+            data = data.replace(bytes(p), bytes(fake), 1)
+        return data
 
 
 class GuidingTest(unittest.IsolatedAsyncioTestCase):
@@ -155,11 +162,15 @@ class GuidingTest(unittest.IsolatedAsyncioTestCase):
         await c.set_text(DEVICE_NAME, "DEVICE_ADDRESS", {"ADDRESS": "localhost", "PORT": str(PROXY_PORT)})
         await c.set_switch(DEVICE_NAME, "CONNECTION", ["CONNECT"])
         await c.wait_for_state(DEVICE_NAME, "CONNECTION", "Ok", timeout=15)
+        await c.set_switch(DEVICE_NAME, "DEBUG", ["ENABLE"])
         await c.wait_for_property(DEVICE_NAME, "PULSE_MODE", timeout=10)
         await c.set_switch(DEVICE_NAME, "PULSE_MODE", [mode])
         await c.set_switch(DEVICE_NAME, "TELESCOPE_PARK", ["UNPARK"])
         await c.set_switch(DEVICE_NAME, "TELESCOPE_TRACK_STATE", ["TRACK_ON"])
         await asyncio.sleep(2)
+        # Pulses are only continued while tracking, so make sure it is on.
+        track = c.get_property(DEVICE_NAME, "TELESCOPE_TRACK_STATE")
+        self.assertEqual(track["values"].get("TRACK_ON"), "On", "mount is not tracking")
         self.proxy.sent.clear()
 
     async def guide_west(self, ms):
