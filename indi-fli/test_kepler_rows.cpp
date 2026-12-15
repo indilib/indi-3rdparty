@@ -30,6 +30,18 @@ TEST(KeplerRows, removesPreAndPostReferencePixels)
             EXPECT_EQ(image[row * width + col], row * 1000 + col) << "row " << row << " col " << col;
 }
 
+// A camera without column ROI support sends full sensor rows for a subframe.
+TEST(KeplerRows, extractsSubframeColumnsFromFullRows)
+{
+    const uint64_t sensorWidth = 20, rows = 3, x = 7, width = 6, stride = PRE_REF + sensorWidth + POST_REF;
+    std::vector<uint16_t> image = makeRows(sensorWidth, rows);
+
+    ASSERT_EQ(extractRowPixels(image.data(), image.size(), stride, PRE_REF + x, width), width * rows);
+    for (uint64_t row = 0; row < rows; row++)
+        for (uint64_t col = 0; col < width; col++)
+            EXPECT_EQ(image[row * width + col], row * 1000 + x + col) << "row " << row << " col " << col;
+}
+
 TEST(KeplerRows, leavesImageWithoutReferencePixels)
 {
     std::vector<uint16_t> image = {1, 2, 3, 4, 5, 6};
