@@ -527,44 +527,62 @@ bool CelestronAUX::initProperties()
 /////////////////////////////////////////////////////////////////////////////////////
 ///
 /////////////////////////////////////////////////////////////////////////////////////
+// From CPWI 2.5.10.3's celestron_mounts.csv: name, GEM, can go on a wedge, has a battery.
+const CelestronAUX::MountModelInfo CelestronAUX::s_MountModels[] =
+{
+    {"Unknown", false, false, false},          // 0
+    {"Nexstar GPS", false, true, false},       // 1
+    {"Nexstar GPS", false, true, false},       // 2
+    {"Nexstar i", false, true, false},         // 3
+    {"Nexstar SE", false, true, false},        // 4
+    {"CGE", true, false, false},               // 5
+    {"Advanced GT", true, false, false},       // 6
+    {"Nexstar SLT", false, false, false},      // 7
+    {"Legend", true, false, false},            // 8
+    {"CPC", false, true, false},               // 9
+    {"GT", false, false, false},               // 10
+    {"4/5SE", false, true, false},             // 11
+    {"6/8SE", false, true, false},             // 12
+    {"CGE Pro", true, false, false},           // 13
+    {"CGEM", true, false, false},              // 14
+    {"LCM", false, false, false},              // 15
+    {"SkyProdigy", false, false, false},       // 16
+    {"CPC Deluxe", false, true, false},        // 17
+    {"GT Series", false, false, false},        // 18
+    {"StarSeeker", false, false, false},       // 19
+    {"AVX", true, false, false},               // 20
+    {"Cosmos", false, false, false},           // 21
+    {"Nexstar Evolution", false, true, true},  // 22
+    {"CGX", true, false, false},               // 23
+    {"CGXL", true, false, false},              // 24
+    {"AstroFi", false, false, false},          // 25
+    {"SkyWatcher Alt-Az", false, true, false}, // 26
+    {"SkyWatcher EQ", true, false, false},     // 27
+    {"SkyWatcher Combo", false, false, false}, // 28
+    {"Origin", false, true, false},            // 29
+    {"Harmony", true, false, false},           // 30
+};
+
+unsigned CelestronAUX::mountModelIndex(uint16_t model)
+{
+    // The Nexstar GPS replies with 0x0001 instead of a model id in the high byte.
+    const unsigned id = (model == MountVersion::GPS_Nexstar) ? 1 : (model >> 8);
+    return (id < sizeof(s_MountModels) / sizeof(s_MountModels[0])) ? id : 0;
+}
+
+CelestronAUX::MountModelInfo CelestronAUX::mountModelInfo(uint16_t model)
+{
+    return s_MountModels[mountModelIndex(model)];
+}
+
+bool CelestronAUX::hasBattery() const
+{
+    return mountModelInfo(m_ModelVersion).hasBattery || m_BATVersion[0] || m_BATVersion[1];
+}
+
 void CelestronAUX::formatModelString(char *s, int n, uint16_t model)
 {
-    if (model == MountVersion::GPS_Nexstar)
-        snprintf(s, n, "Nexstar GPS");
-    else if (model == MountVersion::SLT_Nexstar)
-        snprintf(s, n, "Nexstar SLT");
-    else if (model == MountVersion::SE_5_4)
-        snprintf(s, n, "4/5SE");
-    else if (model == MountVersion::SE_8_6)
-        snprintf(s, n, "6/8SE");
-    else if (model == MountVersion::CPC_Deluxe)
-        snprintf(s, n, "CPC Deluxe");
-    else if (model == MountVersion::Series_GT)
-        snprintf(s, n, "GT Series");
-    else if (model == MountVersion::AVX)
-        snprintf(s, n, "AVX");
-    else if (model == MountVersion::Evolution_Nexstar)
-        snprintf(s, n, "Nexstar Evolution");
-    else if (model == MountVersion::CGX)
-        snprintf(s, n, "CGX");
-    else
-        snprintf(s, n, "Unknown");
-    /* TODO: Missing xx needs to be infered.
-      0x05xx : 'CGE',
-      0x06xx : 'Advanced GT'
-      0x09xx : 'CPC',
-      0x0axx : 'GT',
-      0x0dxx : 'CGE Pro',
-      0x0exx : 'CGEM DX',
-      0x0fxx : 'LCM',
-      0x10xx : 'Skyprodigy',
-      0x13xx : 'Starseeker',
-      0x15xx : 'Cosmos',
-      0x18xx : 'CGXL',
-      0x19xx : 'Astrofi',
-      0x1axx : 'SkyWatcher'
-      and more ...
-     */
+    snprintf(s, n, "%s", mountModelInfo(model).name);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////
@@ -646,6 +664,18 @@ bool CelestronAUX::updateProperties()
         if (!m_HasAuxGuide && m_GuideMode == GUIDE_BY_PULSE)
             LOG_INFO("Motor firmware is older than 6.12 and has no AUX guide command: guiding by rate shift.");
 
+        const MountModelInfo modelInfo = mountModelInfo(m_ModelVersion);
+        // Only check the mount type against models listed in the table.
+        if (mountModelIndex(m_ModelVersion) != 0)
+        {
+            if (modelInfo.isGem && m_MountType != EQ_GEM)
+                LOGF_WARN("%s is a German equatorial mount, but the mount type is not set to EQ GEM.", modelInfo.name);
+            else if (!modelInfo.isGem && m_MountType == EQ_GEM)
+                LOGF_WARN("%s is not a German equatorial mount, but the mount type is set to EQ GEM.", modelInfo.name);
+            else if (m_MountType == EQ_FORK && !modelInfo.canDoWedge)
+                LOGF_WARN("%s cannot be mounted on a wedge, but the mount type is set to EQ fork.", modelInfo.name);
+        }
+
         // Display firmware versions - only for detected devices
         struct FWInfo
         {
@@ -695,7 +725,7 @@ bool CelestronAUX::updateProperties()
         }
 
         // Battery and Power is defined only for mounts that detect/support it.
-        if (m_ModelVersion == MountVersion::Evolution_Nexstar || (m_BATVersion[0] || m_BATVersion[1]))
+        if (hasBattery())
         {
             defineProperty(BatteryStatusTP);
             getBatteryStatus();
@@ -2143,7 +2173,7 @@ void CelestronAUX::TimerHit()
 {
     INDI::Telescope::TimerHit();
 
-    if (isConnected() && (m_ModelVersion == MountVersion::Evolution_Nexstar || m_BATVersion[0] || m_BATVersion[1]))
+    if (isConnected() && hasBattery())
     {
         struct timeval now;
         gettimeofday(&now, nullptr);

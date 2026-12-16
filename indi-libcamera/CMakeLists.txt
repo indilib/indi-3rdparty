@@ -24,14 +24,18 @@ set(LIBCAMERA_VERSION_MINOR 2)
 
 # libcamera renamed properties::PixelArraySize to PixelArrayArea. The Raspberry Pi
 # fork has it from 0.7.2+rpt20261009 while upstream 0.7.2 does not, so test for it directly.
+# The property is declared extern in the header and defined in libcamera, so the test
+# program links against libcamera; without it the check fails at link time everywhere.
 include(CheckCXXSourceCompiles)
 set(CMAKE_REQUIRED_INCLUDES ${LibCamera_INCLUDE_DIR})
+set(CMAKE_REQUIRED_LIBRARIES ${LibCamera_LIBRARY})
 set(CMAKE_REQUIRED_FLAGS "-std=c++20")
 check_cxx_source_compiles("
 #include <libcamera/property_ids.h>
 int main() { return libcamera::properties::PixelArrayArea.id() ? 0 : 1; }
 " HAVE_LIBCAMERA_PIXEL_ARRAY_AREA)
 unset(CMAKE_REQUIRED_INCLUDES)
+unset(CMAKE_REQUIRED_LIBRARIES)
 unset(CMAKE_REQUIRED_FLAGS)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h )
