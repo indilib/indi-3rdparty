@@ -1,5 +1,10 @@
 # Changelog - indi-celestronaux System Tests
 
+## [2026-12-15] - Version 1.9.0 - Mount Model Table and Battery
+- **Full mount model table** taken from CPWI's `celestron_mounts.csv` (CPWI 2.5.10.3), giving model names, GEM/Alt-Az type and battery support
+- **Mount-type warnings**: warns when the configured mount type contradicts the detected model
+- **Battery polling**: battery status is queried every 30 s on mounts that report a battery
+
 ## [2026-07-20 20:15] - Version 1.7.0 - CP210x DTR/RTS Reset Fix
 - **Fixed CP210x microcontroller reset issue** on ESP32-based mounts (HBG3 adapter)
 - Added `configureSerialPort()` method to set `CLOCAL` (no DTR/RTS assert on open), `~HUPCL` (no DTR/RTS drop on close), and conditional `CRTSCTS`
