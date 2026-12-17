@@ -19,6 +19,7 @@
 
 #include "config.h"
 #include "kepler.h"
+#include "kepler_rows.h"
 
 #include <unistd.h>
 #include <memory>
@@ -206,21 +207,44 @@ void Kepler::workerExposure(const std::atomic_bool &isAboutToQuit, float duratio
         FPROFrame_CaptureAbort(m_CameraHandle);
 
         // Send the merged image.
+        uint16_t *image = nullptr;
+        uint8_t *metaData = nullptr;
+        uint64_t pixels = 0;
         switch (MergePlanesSP.findOnSwitchIndex())
         {
             case to_underlying(FPRO_HWMERGEFRAMES::HWMERGE_FRAME_BOTH):
-                PrimaryCCD.setFrameBuffer(reinterpret_cast<uint8_t*>(fproUnpacked.pMergedImage));
-                PrimaryCCD.setFrameBufferSize(fproUnpacked.uiMergedBufferSize, false);
+                image = fproUnpacked.pMergedImage;
+                metaData = fproUnpacked.pMergedMetaData;
+                pixels = fproUnpacked.uiMergedImageSize;
                 break;
             case to_underlying(FPRO_HWMERGEFRAMES::HWMERGE_FRAME_HIGHONLY):
-                PrimaryCCD.setFrameBuffer(reinterpret_cast<uint8_t*>(fproUnpacked.pHighImage));
-                PrimaryCCD.setFrameBufferSize(fproUnpacked.uiHighBufferSize, false);
+                image = fproUnpacked.pHighImage;
+                metaData = fproUnpacked.pHighMetaData;
+                pixels = fproUnpacked.uiHighImageSize;
                 break;
             case to_underlying(FPRO_HWMERGEFRAMES::HWMERGE_FRAME_LOWONLY):
-                PrimaryCCD.setFrameBuffer(reinterpret_cast<uint8_t*>(fproUnpacked.pLowImage));
-                PrimaryCCD.setFrameBufferSize(fproUnpacked.uiLowBufferSize, false);
+                image = fproUnpacked.pLowImage;
+                metaData = fproUnpacked.pLowMetaData;
+                pixels = fproUnpacked.uiLowImageSize;
                 break;
         }
+
+        // Unpacked rows can include pre and post row reference pixels (e.g. GSENSE6060), even with dummy pixels
+        // disabled. Cameras without column ROI support also send full sensor rows. Copy only the frame columns.
+        FPROMETAVALUE preRef = {}, startColumn = {};
+        const uint64_t width = PrimaryCCD.getSubW() / PrimaryCCD.getBinX();
+        const uint64_t height = PrimaryCCD.getSubH() / PrimaryCCD.getBinY();
+        if (image && metaData && height > 0 && FPROFrame_MetaValueInitBin(metaData, fproUnpacked.uiMetaDataSize) >= 0
+                && FPROFrame_MetaValueGet(FPRO_META_KEYS::META_KEY_PRE_REFERENCE_PIXELS_PER_ROW, &preRef) >= 0
+                && FPROFrame_MetaValueGet(FPRO_META_KEYS::META_KEY_IMAGE_START_COLUMN, &startColumn) >= 0)
+        {
+            const double offset = preRef.dblValue + PrimaryCCD.getSubX() / PrimaryCCD.getBinX() - startColumn.dblValue;
+            if (offset >= 0)
+                pixels = extractRowPixels(image, pixels, pixels / height, static_cast<uint64_t>(offset), width);
+        }
+
+        PrimaryCCD.setFrameBuffer(reinterpret_cast<uint8_t*>(image));
+        PrimaryCCD.setFrameBufferSize(pixels * sizeof(uint16_t), false);
 
         PrimaryCCD.setExposureLeft(0.0);
         if (PrimaryCCD.getExposureDuration() > VERBOSE_EXPOSURE)
