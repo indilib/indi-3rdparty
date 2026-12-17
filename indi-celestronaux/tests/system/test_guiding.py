@@ -6,8 +6,13 @@ AUX packet the driver sends, and can rewrite the motor controllers' GET_VER
 replies to pretend the mount has older firmware.
 
 The driver reads the mount type from its config file at start-up, and pulse
-guiding only runs on EQ mounts, so these tests start their own indiserver with
-a config file that sets the mount type to EQ GEM.
+guiding only runs on EQ mounts, so each test starts its own indiserver with a
+fresh config file that sets the mount type to EQ GEM. The driver saves state
+such as tracking into that file, so sharing one between tests would leak it.
+
+Requirements: a simulator listening on port 2000, either caux-sim or the
+bundled simulator/nse_simulator.py. Without one the tests are skipped, and
+they are not registered with ctest, so run them by hand with pytest.
 """
 
 import asyncio
@@ -36,6 +41,10 @@ EQ_GEM_CONFIG = f"""<INDIDriver>
   <oneSwitch name="MOUNT_EQ_FORK">Off</oneSwitch>
   <oneSwitch name="MOUNT_EQ_GEM">On</oneSwitch>
 </newSwitchVector>
+<newSwitchVector device="{DEVICE_NAME}" name="DEVICE_AUTO_SEARCH">
+  <oneSwitch name="INDI_ENABLED">Off</oneSwitch>
+  <oneSwitch name="INDI_DISABLED">On</oneSwitch>
+</newSwitchVector>
 </INDIDriver>
 """
 
@@ -45,19 +54,28 @@ def checksum(packet):
     return (-sum(packet[1:-1])) & 0xFF
 
 
-def split_packets(buf):
-    """Split a byte stream into complete AUX packets; return (packets, rest)."""
-    packets = []
-    while True:
+def split_stream(buf):
+    """Split a byte stream into segments; return (segments, rest).
+
+    Each segment is (is_packet, bytes). Bytes outside a packet are kept as
+    non-packet segments so they can be forwarded unchanged. rest is an
+    incomplete packet still waiting for more bytes.
+    """
+    segments = []
+    while buf:
         start = buf.find(b"\x3b")
         if start < 0:
-            return packets, b""
-        buf = buf[start:]
+            segments.append((False, bytes(buf)))
+            return segments, b""
+        if start > 0:
+            segments.append((False, bytes(buf[:start])))
+            buf = buf[start:]
         if len(buf) < 2 or len(buf) < buf[1] + 3:
-            return packets, buf
+            return segments, bytes(buf)
         n = buf[1] + 3
-        packets.append(bytearray(buf[:n]))
+        segments.append((True, bytearray(buf[:n])))
         buf = buf[n:]
+    return segments, b""
 
 
 class AuxRecordingProxy:
@@ -89,33 +107,34 @@ class AuxRecordingProxy:
         )
 
     async def _pump(self, reader, writer, handle):
-        # Bytes are forwarded as they arrive; packets are parsed from a copy, so a
-        # misframed packet can only spoil the record, never the connection.
+        # Packets are reassembled across reads before they are handled, so a
+        # packet split over two reads is still recorded or rewritten. Bytes
+        # outside packets are forwarded unchanged.
         rest = b""
         try:
             while data := await reader.read(4096):
-                packets, rest = split_packets(rest + data)
-                for p in packets:
-                    if len(p) >= 6:
-                        data = handle(p, data)
-                writer.write(data)
-                await writer.drain()
+                segments, rest = split_stream(rest + data)
+                out = bytearray()
+                for is_packet, seg in segments:
+                    out += handle(seg) if is_packet and len(seg) >= 6 else seg
+                if out:
+                    writer.write(bytes(out))
+                    await writer.drain()
         finally:
             writer.close()
 
-    def _from_driver(self, p, data):
+    def _from_driver(self, p):
         self.sent.append((time.monotonic(), p[2], p[3], p[4], bytes(p[5:-1])))
-        return data
+        return bytes(p)
 
-    def _from_mount(self, p, data):
+    def _from_mount(self, p):
         # Rewrite motor firmware replies (GET_VER from AZM/ALT to APP).
         if (self.motor_version and len(p) == 10 and p[4] == GET_VER
                 and p[2] in (AZM, ALT) and p[3] == APP):
-            fake = bytearray(p)
-            fake[5:9] = bytes(self.motor_version)
-            fake[-1] = checksum(fake)
-            data = data.replace(bytes(p), bytes(fake), 1)
-        return data
+            p = bytearray(p)
+            p[5:9] = bytes(self.motor_version)
+            p[-1] = checksum(p)
+        return bytes(p)
 
 
 class GuidingTest(unittest.IsolatedAsyncioTestCase):
@@ -124,40 +143,48 @@ class GuidingTest(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         if not is_port_open(SIM_PORT):
             raise unittest.SkipTest(f"No simulator on port {SIM_PORT}")
-        cls.config = tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False)
-        cls.config.write(EQ_GEM_CONFIG)
-        cls.config.close()
-        env = dict(os.environ, INDICONFIG=cls.config.name)
-        cls.log = open("/tmp/indi_celestron_aux_guiding.log", "w")
-        cls.server = subprocess.Popen(
-            ["indiserver", "-vv", "-p", str(INDI_PORT), "-r", "0", DRIVER_EXEC],
-            env=env, stdout=cls.log, stderr=cls.log)
-        time.sleep(3)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.terminate()
-        cls.server.wait(timeout=5)
-        cls.log.close()
-        os.unlink(cls.config.name)
 
     async def asyncSetUp(self):
+        # A fresh config file and indiserver for every test (see the module docstring).
+        self.tmpdir = tempfile.TemporaryDirectory()
+        config = os.path.join(self.tmpdir.name, "celestron_aux_config.xml")
+        with open(config, "w") as f:
+            f.write(EQ_GEM_CONFIG)
+        env = dict(os.environ, INDICONFIG=config)
+        self.log = open(os.path.join(self.tmpdir.name, "indiserver.log"), "w")
+        self.server = subprocess.Popen(
+            ["indiserver", "-vv", "-p", str(INDI_PORT), "-r", "0", DRIVER_EXEC],
+            env=env, stdout=self.log, stderr=self.log)
+        for _ in range(100):
+            if is_port_open(INDI_PORT):
+                break
+            await asyncio.sleep(0.1)
+        else:
+            self.fail(f"indiserver did not start on port {INDI_PORT}")
+
         self.proxy = AuxRecordingProxy(PROXY_PORT, SIM_PORT)
         await self.proxy.start()
         self.client = INDIClient(port=INDI_PORT)
         await self.client.connect()
 
     async def asyncTearDown(self):
-        await self.client.set_switch(DEVICE_NAME, "TELESCOPE_ABORT_MOTION", ["ABORT"])
-        await self.client.set_switch(DEVICE_NAME, "CONNECTION", ["DISCONNECT"])
-        await asyncio.sleep(1)
-        await self.client.disconnect()
-        await self.proxy.stop()
+        try:
+            await self.client.set_switch(DEVICE_NAME, "TELESCOPE_ABORT_MOTION", ["ABORT"])
+            await self.client.set_switch(DEVICE_NAME, "CONNECTION", ["DISCONNECT"])
+            await self.client.wait_for_state(DEVICE_NAME, "CONNECTION", ["Idle", "Ok"], timeout=5)
+            await self.client.disconnect()
+        finally:
+            await self.proxy.stop()
+            self.server.terminate()
+            self.server.wait(timeout=5)
+            self.log.close()
+            self.tmpdir.cleanup()
 
     async def connect_driver(self, motor_version=None, mode="PULSE_MODE_PULSE"):
         self.proxy.motor_version = motor_version
         c = self.client
         await c.wait_for_property(DEVICE_NAME, "CONNECTION")
+        await c.set_switch(DEVICE_NAME, "DEVICE_AUTO_SEARCH", ["INDI_DISABLED"])
         await c.set_switch(DEVICE_NAME, "CONNECTION_MODE", ["CONNECTION_TCP"])
         await c.set_text(DEVICE_NAME, "DEVICE_ADDRESS", {"ADDRESS": "localhost", "PORT": str(PROXY_PORT)})
         await c.set_switch(DEVICE_NAME, "CONNECTION", ["CONNECT"])
@@ -167,10 +194,11 @@ class GuidingTest(unittest.IsolatedAsyncioTestCase):
         await c.set_switch(DEVICE_NAME, "PULSE_MODE", [mode])
         await c.set_switch(DEVICE_NAME, "TELESCOPE_PARK", ["UNPARK"])
         await c.set_switch(DEVICE_NAME, "TELESCOPE_TRACK_STATE", ["TRACK_ON"])
-        await asyncio.sleep(2)
-        # Pulses are only continued while tracking, so make sure it is on.
-        track = c.get_property(DEVICE_NAME, "TELESCOPE_TRACK_STATE")
-        self.assertEqual(track["values"].get("TRACK_ON"), "On", "mount is not tracking")
+        # Pulses are only continued while tracking, so wait until it is on.
+        await c.wait_for_condition(
+            DEVICE_NAME, "TELESCOPE_TRACK_STATE",
+            lambda p: p["state"] in ("Busy", "Ok") and p["values"].get("TRACK_ON") == "On",
+            timeout=10)
         self.proxy.sent.clear()
 
     async def guide_west(self, ms):
