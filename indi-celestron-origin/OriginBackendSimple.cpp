@@ -729,8 +729,9 @@ bool OriginBackendSimple::unparkMount()
 
 bool OriginBackendSimple::setTracking(bool enabled)
 {
-    QString command = enabled ? "StartTracking" : "StopTracking";
-    sendCommand(command, "Mount");
+    QJsonObject params;
+    params["Value"] = enabled;
+    sendCommand("EnableTracking", "Mount", params);
     return true;
 }
 

@@ -97,10 +97,15 @@ bool OriginTelescope::initProperties()
         TELESCOPE_CAN_SYNC | 
         TELESCOPE_CAN_ABORT |
         TELESCOPE_CAN_PARK |
+        TELESCOPE_CAN_CONTROL_TRACK |
         TELESCOPE_HAS_TIME |
-        TELESCOPE_HAS_LOCATION,
+        TELESCOPE_HAS_LOCATION |
+        TELESCOPE_HAS_TRACK_MODE,
         9   // Origin manual rates 1-9
     );
+
+    // The Origin tracks at the sidereal rate only.
+    AddTrackMode("TRACK_SIDEREAL", "Sidereal", true);
 
     // Origin is an Alt-Az telescope
     setMountType(MOUNT_ALTAZ);
@@ -344,6 +349,19 @@ bool OriginTelescope::Abort()
     qDebug() << ("Aborting slew");
     m_altRate = m_azmRate = 0;
     return backend->abortMotion();
+}
+
+bool OriginTelescope::SetTrackEnabled(bool enabled)
+{
+    if (!m_connected)
+        return false;
+
+    return backend->setTracking(enabled);
+}
+
+bool OriginTelescope::SetTrackMode(uint8_t mode)
+{
+    return mode == 0;
 }
 
 int OriginTelescope::currentOriginRate() const
