@@ -25,6 +25,10 @@ protected:
     virtual bool Abort() override;
     virtual bool Park() override;
     virtual bool UnPark() override;
+    virtual bool SetTrackEnabled(bool enabled) override;
+    virtual bool SetTrackMode(uint8_t mode) override;
+    virtual bool MoveNS(INDI_DIR_NS dir, TelescopeMotionCommand command) override;
+    virtual bool MoveWE(INDI_DIR_WE dir, TelescopeMotionCommand command) override;
     virtual void TimerHit() override;
     virtual bool ISNewText(const char *dev, const char *name, char *texts[], char *names[], int n) override;
 
@@ -38,6 +42,10 @@ private:
     double m_currentRA {0};
     double m_currentDec {0};
     bool m_connected {false};
+    // Signed Origin manual rates (0 stops the axis); Mount/Slew sets both at once.
+    int m_altRate {0};
+    int m_azmRate {0};
+    int currentOriginRate() const;
     void onTelescopeDiscovered(const OriginDiscovery::TelescopeInfo& info);
     // Coordinate conversion helpers
     void j2000ToJNow(double ra_j2000, double dec_j2000,
