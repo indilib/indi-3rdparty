@@ -22,6 +22,7 @@
 
 #include "qhy_ccd.h"
 #include "qhy_ccd_hotplug_handler.h"
+#include "qhy_cooling_power.h"
 #include "config.h"
 #include <stream/streammanager.h>
 #include <hotplugmanager.h>
@@ -2292,18 +2293,19 @@ void QHYCCD::updateTemperature()
         TemperatureNP.apply();
     }
 
-    // Update cooling power if needed.
-    if (std::abs(currentCoolingPower - CoolerN[0].value) > UPDATE_THRESHOLD)
+    // The SDK reports raw PWM, while CoolerN stores the last percentage.
+    // Publish every confirmed zero-power sample and recover from read errors.
+    if (shouldPublishCoolingPower(currentCoolingPower, CoolerN[0].value, UPDATE_THRESHOLD, CoolerNP.s == IPS_ALERT))
     {
-        if (currentCoolingPower > 255)
+        if (!isValidCoolingPower(currentCoolingPower))
             CoolerNP.s = IPS_ALERT;
         else
         {
-            CoolerN[0].value      = currentCoolingPower / 255.0 * 100;
+            CoolerN[0].value      = toCoolingPowerPercent(currentCoolingPower);
             CoolerNP.s = CoolerN[0].value > 0 ? IPS_BUSY : IPS_IDLE;
         }
         IDSetNumber(&CoolerNP, nullptr);
-        LOGF_DEBUG("Cooling Power: %.f (%.2f%%)", currentCoolingPower, currentCoolingPower / 255.0 * 100);
+        LOGF_DEBUG("Cooling Power: %.f (%.2f%%)", currentCoolingPower, toCoolingPowerPercent(currentCoolingPower));
     }
 
     // Synchronize state of cooling power and cooling switch
