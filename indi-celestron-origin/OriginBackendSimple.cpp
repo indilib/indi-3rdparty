@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "OriginBackendSimple.hpp"
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -698,7 +699,19 @@ bool OriginBackendSimple::syncPosition(double ra, double dec)
 
 bool OriginBackendSimple::abortMotion()
 {
+    // Some firmware lacks AbortAxisMovement; a zero-rate Slew always stops manual motion.
     sendCommand("AbortAxisMovement", "Mount");
+    return slewAxes(0, 0);
+}
+
+// Manual motion: signed rates in -9..9 per axis, 0 stops that axis.
+// Positive altRate moves up; positive azmRate increases azimuth.
+bool OriginBackendSimple::slewAxes(int altRate, int azmRate)
+{
+    QJsonObject params;
+    params["AltRate"] = std::clamp(altRate, -9, 9);
+    params["AzmRate"] = std::clamp(azmRate, -9, 9);
+    sendCommand("Slew", "Mount", params);
     return true;
 }
 

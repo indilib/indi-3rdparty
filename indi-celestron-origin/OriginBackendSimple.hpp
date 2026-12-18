@@ -89,6 +89,7 @@ public:
     bool gotoPosition(double ra, double dec);
     bool syncPosition(double ra, double dec);
     bool abortMotion();
+    bool slewAxes(int altRate, int azmRate);
     bool parkMount();
     bool unparkMount();
     bool setTracking(bool enabled);
