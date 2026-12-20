@@ -1,3 +1,10 @@
+libqhy (26.7.28) bullseye; urgency=medium
+
+  * Upstream release.
+  * Adds udev rules for QHY676 and QHY5III662.
+
+ -- Jasem Mutlaq <mutlaqja@ikarustech.com>  Sun, 20 Dec 2026 06:23:02 +0000
+
 libqhy (26.7.21) bullseye; urgency=medium
 
   * Upstream release.

@@ -1,5 +1,3 @@
-
-
 #ifndef __QHYCCDCAMDEF_H__
 #define __QHYCCDCAMDEF_H__
 
@@ -492,7 +490,11 @@
 
 #define DEVICETYPE_QHY811C                 4170
 #define DEVICETYPE_QHY992DEEP_COOLING      4171
+#define DEVICETYPE_QHY676M                 4172
+#define DEVICETYPE_QHY676C                 4173
 
+#define DEVICETYPE_QHY5III662M             4174
+#define DEVICETYPE_QHY5III662C             4175
 /**
  * Type define for QHY5IIIEND*/
 #define DEVICETYPE_QHY5IIIEND   	4999
@@ -1176,6 +1178,9 @@
 
 #define QHY661_MAX_WIDTH        	13968
 #define QHY661_MAX_HEIGHT        	9696
+
+#define QHY676_MAX_WIDTH        	3552
+#define QHY676_MAX_HEIGHT        	3556
 
 #define QHY811_MAX_WIDTH        	19776
 #define QHY811_MAX_HEIGHT        	13120
