@@ -11,8 +11,14 @@
 
 #if __CPP_MODE__
 #if defined (_WIN32)
+#ifdef BUILD_DISABLE_DLLEXPORT
+#ifndef EXPORTFUNC
+#define EXPORTFUNC extern "C"
+#endif
+#else
 #ifndef EXPORTFUNC
 #define EXPORTFUNC extern "C" __declspec(dllexport)
+#endif
 #endif
 #ifndef STDCALL
 #define STDCALL __stdcall
@@ -83,7 +89,25 @@ typedef uint64_t QHYDWORD;
 #define MACHANICALSHUTTER_CLOSE 1
 #define MACHANICALSHUTTER_FREE  2
 
+/** External trigger function capabilities. */
+typedef enum QHYCCD_TRIGGER_CAPABILITY
+{
+    TRIGGER_CAP_TRIGIN              = 1 << 0,
+    TRIGGER_CAP_TRIGOUT             = 1 << 1,
+    TRIGGER_CAP_IN_OUT_INDEPENDENT  = 1 << 2,
+    TRIGGER_CAP_OUT_AUTO_WITH_IN    = 1 << 3,
+    TRIGGER_CAP_IN_OUT_EXCLUSIVE    = 1 << 4,
+    TRIGGER_CAP_LEGACY_UNKNOWN      = 1 << 5
+} QHYCCD_TRIGGER_CAPABILITY;
 
+/** Unified external trigger function modes. */
+typedef enum QHYCCD_TRIGGER_FUNCTION_MODE
+{
+    QHYCCD_TRIGGER_OFF        = 0,
+    QHYCCD_TRIGGER_TRIGIN     = 1,
+    QHYCCD_TRIGGER_TRIGOUT    = 2,
+    QHYCCD_TRIGGER_TRIGIN_OUT = 3
+} QHYCCD_TRIGGER_FUNCTION_MODE;
 
 #define		MAX_READMODE_NUMBER					8
 #define		MAX_READMODE_CAMARA_NUMBER			8
@@ -286,7 +310,9 @@ enum CONTROL_ID
 /*92*/  CONTROL_AUTOEXPgainMax,         //!<auto exposure max gain
 /*93*/	CONTROL_Error_Led,  // 992s 411s Error Led
 /*94*/  CONTROL_HEATINGBOARD,         //!< control camera heating board
-/*95*/  CONTROL_CAA_ROTATOR,          //!< CAA rotator angle
+/*95*/  CONTROL_CAA_ROTATOR,          //!< CAA rotator angle (degrees, negative for reverse rotation)
+/*96*/  CONTROL_CAA_ROTATOR_SPEED,    //!< CAA rotator speed (Hz, valid range 1-64000, default 32000)
+/*97*/  CONTROL_FANRATE,                //!< control camera fan rate (0-100%)
 
 /* Do not Put Item after  CONTROL_MAX_ID !! This should be the max index of the list */
 /*Last One */  CONTROL_MAX_ID,
@@ -350,6 +376,60 @@ typedef struct _QHYCamMinMaxStepValue
   double step;
 }
 QHYCamMinMaxStepValue;
+
+#define QHYCCD_LIVE_TIMING_EXPOSURE_VALID          0x00000001U
+#define QHYCCD_LIVE_TIMING_FRAME_PERIOD_VALID      0x00000002U
+#define QHYCCD_LIVE_TIMING_READOUT_TRANSFER_VALID  0x00000004U
+#define QHYCCD_LIVE_TIMING_BURST_MODE             0x00000008U
+#define QHYCCD_LIVE_TIMING_BURST_IDLE             0x00000010U
+#define QHYCCD_LIVE_TIMING_FIRST_TIMEOUT_VALID    0x00000020U
+#define QHYCCD_LIVE_TIMING_NEXT_TIMEOUT_VALID     0x00000040U
+
+#define QHYCCD_LIVE_TIMING_MODE_CONTINUOUS        0U
+#define QHYCCD_LIVE_TIMING_MODE_BURST             1U
+
+/**
+ * Host-observed timing information for live acquisition.
+ *
+ * last_readout_and_transfer_us is measured by GetQHYCCDLiveFrameWithTimeout
+ * from the start of its wait until a complete processed frame is delivered.
+ * It therefore includes any remaining exposure, sensor readout, transport,
+ * queueing and SDK image processing time. It is intended for watchdog timeout
+ * selection, not as a sensor-only timing calibration.
+ *
+ * Continuous mode:
+ *   recommended_timeout_us / recommended_first_frame_timeout_us /
+ *   recommended_next_frame_timeout_us share the same continuous algorithm.
+ *
+ * Burst mode (after ReleaseQHYCCDBurstIDLE):
+ *   recommended_first_frame_timeout_us covers waiting for the first frame of
+ *   a burst segment; recommended_next_frame_timeout_us covers subsequent
+ *   frames inside the same segment. recommended_timeout_us equals the first
+ *   frame recommendation for backward compatibility.
+ *
+ * Burst IDLE (after SetQHYCCDBurstIDLE / EnableBurst while idle):
+ *   timeout recommendations are cleared (0) and
+ *   QHYCCD_LIVE_TIMING_BURST_IDLE is set. Do not wait for frames in IDLE.
+ *
+ * External-trigger Burst still requires the application to override timeouts
+ * with the maximum allowed trigger interval.
+ */
+typedef struct _QHYCCDLiveFrameTiming
+{
+  uint32_t struct_size;
+  uint32_t valid_flags;
+  uint64_t exposure_time_us;
+  uint64_t last_frame_period_us;
+  uint64_t average_frame_period_us;
+  uint64_t last_readout_and_transfer_us;
+  uint64_t recommended_timeout_us;
+  uint64_t frame_count;
+  uint32_t acquisition_mode;
+  uint32_t burst_frame_count;
+  uint64_t recommended_first_frame_timeout_us;
+  uint64_t recommended_next_frame_timeout_us;
+}
+QHYCCDLiveFrameTiming;
 
 typedef struct _QHYGetImageParam
 {
