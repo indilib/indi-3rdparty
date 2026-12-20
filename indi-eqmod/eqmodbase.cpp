@@ -766,6 +766,11 @@ bool EQMod::Disconnect()
             LOGF_ERROR("Error when disconnecting mount -> %s", e.message);
             return (false);
         }
+        // The motors are stopped now. A goto still marked as in progress would be taken by
+        // ReadScopeStatus() as a finished goto step at the next connection, and the mount would
+        // slew to the old target without any request. abnormalDisconnect() does not come here:
+        // after a communication error the motors are not stopped and the goto may still complete.
+        gotoparams.completed = true;
         return INDI::Telescope::Disconnect();
     }
     else

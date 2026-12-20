@@ -13,7 +13,7 @@ find_package(ZLIB REQUIRED)
 find_package(GSL REQUIRED)
 
 set(EQMOD_VERSION_MAJOR 1)
-set(EQMOD_VERSION_MINOR 5)
+set(EQMOD_VERSION_MINOR 6)
 
 if (CYGWIN)
 add_definitions(-U__STRICT_ANSI__)
@@ -290,6 +290,21 @@ install(TARGETS indi_staradventurer2i_telescope RUNTIME DESTINATION bin )
 ###################################################################################################
 #########################################  Tests  #################################################
 ###################################################################################################
+
+# Driver tests: the built driver runs its own simulator through a private indiserver. They need no
+# GoogleTest, so they are registered before the GoogleTest suite is switched off below.
+if(INDI_BUILD_UNITTESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    enable_testing()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_program(EQMOD_INDISERVER indiserver)
+    if(NOT EQMOD_INDISERVER)
+        message(FATAL_ERROR "EQMod tests require indiserver; install indi-bin or disable INDI_BUILD_UNITTESTS")
+    endif()
+    add_test(NAME eqmod_reconnect_no_motion
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/reconnect_no_motion.py
+                $<TARGET_FILE:indi_eqmod_telescope> ${EQMOD_INDISERVER})
+    set_tests_properties(eqmod_reconnect_no_motion PROPERTIES TIMEOUT 120)
+endif()
 
 # JM 2026.04.01 Temporarily disable due to gmock+gtest linker issues
 set(INDI_BUILD_UNITTESTS FALSE)
