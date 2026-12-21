@@ -21,6 +21,7 @@
 */
 
 #include "asi_base.h"
+#include "asi_cooler_power.h"
 #include "asi_helpers.h"
 #include "usb_utils.h"
 
@@ -1465,17 +1466,21 @@ void ASIBase::temperatureTimerTimeout()
     if (HasCooler())
     {
         ret = ASIGetControlValue(mCameraInfo.CameraID, ASI_COOLER_POWER_PERC, &value, &isAuto);
-        if (ret != ASI_SUCCESS)
-        {
+        const bool readOk = (ret == ASI_SUCCESS);
+        if (!readOk)
             LOGF_ERROR("Failed to get perc power information (%s).", Helpers::toString(ret));
-            CoolerNP.setState(IPS_ALERT);
-        }
-        else
+
+        // On a failed read, keep the last value and report the alert.
+        const double coolerPower = readOk ? value : CoolerNP[0].getValue();
+        const IPState coolerState = ASICoolerPower::stateFor(readOk, value);
+
+        // Update only if there is a change
+        if (ASICoolerPower::shouldPublish(CoolerNP[0].getValue(), CoolerNP.getState(), coolerPower, coolerState))
         {
-            CoolerNP[0].setValue(value);
-            CoolerNP.setState(value > 0 ? IPS_BUSY : IPS_IDLE);
+            CoolerNP[0].setValue(coolerPower);
+            CoolerNP.setState(coolerState);
+            CoolerNP.apply();
         }
-        CoolerNP.apply();
     }
 }
 
