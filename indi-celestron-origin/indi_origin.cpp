@@ -97,10 +97,15 @@ bool OriginTelescope::initProperties()
         TELESCOPE_CAN_SYNC | 
         TELESCOPE_CAN_ABORT |
         TELESCOPE_CAN_PARK |
+        TELESCOPE_CAN_CONTROL_TRACK |
         TELESCOPE_HAS_TIME |
-        TELESCOPE_HAS_LOCATION,
-        4
+        TELESCOPE_HAS_LOCATION |
+        TELESCOPE_HAS_TRACK_MODE,
+        9   // Origin manual rates 1-9
     );
+
+    // The Origin tracks at the sidereal rate only.
+    AddTrackMode("TRACK_SIDEREAL", "Sidereal", true);
 
     // Origin is an Alt-Az telescope
     setMountType(MOUNT_ALTAZ);
@@ -342,7 +347,49 @@ bool OriginTelescope::Abort()
         return false;
     
     qDebug() << ("Aborting slew");
+    m_altRate = m_azmRate = 0;
     return backend->abortMotion();
+}
+
+bool OriginTelescope::SetTrackEnabled(bool enabled)
+{
+    if (!m_connected)
+        return false;
+
+    return backend->setTracking(enabled);
+}
+
+bool OriginTelescope::SetTrackMode(uint8_t mode)
+{
+    return mode == 0;
+}
+
+int OriginTelescope::currentOriginRate() const
+{
+    int index = SlewRateSP.findOnSwitchIndex();
+    return index < 0 ? 9 : index + 1;
+}
+
+// The Origin is alt-az: North/South drive altitude up/down, and West/East
+// drive azimuth increasing/decreasing (West is clockwise seen from above).
+bool OriginTelescope::MoveNS(INDI_DIR_NS dir, TelescopeMotionCommand command)
+{
+    if (!m_connected)
+        return false;
+
+    int rate = currentOriginRate();
+    m_altRate = (command == MOTION_START) ? (dir == DIRECTION_NORTH ? rate : -rate) : 0;
+    return backend->slewAxes(m_altRate, m_azmRate);
+}
+
+bool OriginTelescope::MoveWE(INDI_DIR_WE dir, TelescopeMotionCommand command)
+{
+    if (!m_connected)
+        return false;
+
+    int rate = currentOriginRate();
+    m_azmRate = (command == MOTION_START) ? (dir == DIRECTION_WEST ? rate : -rate) : 0;
+    return backend->slewAxes(m_altRate, m_azmRate);
 }
 
 bool OriginTelescope::Park()
