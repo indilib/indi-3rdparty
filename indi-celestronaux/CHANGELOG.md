@@ -1,5 +1,9 @@
 # Changelog - indi-celestronaux System Tests
 
+## [2026-12-15] - Version 1.10.0 - Firmware-Gated Guiding, Long Pulses
+- **Firmware-gated pulse guiding**: motor firmware older than 6.12 on either axis (the cutoff INDI Core's `celestrongps` uses) falls back to rate-shift guiding, with a log message
+- **Long guide pulses**: pulses over 2.55 s are sent as consecutive `MC_AUX_GUIDE` chunks. Abort, Park or a goto stops any remaining chunks
+
 ## [2026-12-15] - Version 1.9.0 - Mount Model Table and Battery
 - **Full mount model table** taken from CPWI's `celestron_mounts.csv` (CPWI 2.5.10.3), giving model names, GEM/Alt-Az type and battery support
 - **Mount-type warnings**: warns when the configured mount type contradicts the detected model

@@ -84,6 +84,14 @@ CelestronAUX::CelestronAUX()
     m_GuideRATimer.setSingleShot(true);
     m_GuideRATimer.callOnTimeout([this]()
     {
+        // Continue a long pulse only while the mount is still tracking.
+        if (m_GuideRemainingMs[AXIS_RA] > 0 && TrackState == SCOPE_TRACKING)
+        {
+            sendGuideChunk(AXIS_RA);
+            return;
+        }
+        m_GuideRemainingMs[AXIS_RA] = 0;
+
         // restore the configured normal guiding mode / rate.
         this->restoreTrackingRateMode(AXIS_AZ);
 
@@ -97,6 +105,14 @@ CelestronAUX::CelestronAUX()
     m_GuideDETimer.setSingleShot(true);
     m_GuideDETimer.callOnTimeout([this]()
     {
+        // Continue a long pulse only while the mount is still tracking.
+        if (m_GuideRemainingMs[AXIS_DE] > 0 && TrackState == SCOPE_TRACKING)
+        {
+            sendGuideChunk(AXIS_DE);
+            return;
+        }
+        m_GuideRemainingMs[AXIS_DE] = 0;
+
         // restore the configured normal guiding mode / rate.
         this->restoreTrackingRateMode(AXIS_ALT);
 
@@ -639,6 +655,15 @@ bool CelestronAUX::updateProperties()
         getModel(AZM);
         getVersions();
 
+        auto atLeast612 = [](const uint8_t *v)
+        {
+            const bool unknown = !(v[0] || v[1] || v[2] || v[3]);
+            return unknown || v[0] > 6 || (v[0] == 6 && v[1] >= 12);
+        };
+        m_HasAuxGuide = atLeast612(m_AzimuthVersion) && atLeast612(m_AltitudeVersion);
+        if (!m_HasAuxGuide && m_GuideMode == GUIDE_BY_PULSE)
+            LOG_INFO("Motor firmware is older than 6.12 and has no AUX guide command: guiding by rate shift.");
+
         const MountModelInfo modelInfo = mountModelInfo(m_ModelVersion);
         // Only check the mount type against models listed in the table.
         if (mountModelIndex(m_ModelVersion) != 0)
@@ -819,6 +844,7 @@ bool CelestronAUX::updateProperties()
         GI::updateProperties();
         deleteProperty(GuideRateNP);
         deleteProperty(GuidePulseMode);
+        m_GuideRemainingMs[AXIS_RA] = m_GuideRemainingMs[AXIS_DE] = 0;
 
         if (m_MountType == ALT_AZ)
         {
@@ -1176,6 +1202,8 @@ bool CelestronAUX::ISNewSwitch(const char *dev, const char *name, ISState *state
             GuidePulseMode.apply();
             saveConfig(GuidePulseMode);
             m_GuideMode = (GuidePulseMode[PULSE_MODE_PULSE].s == ISS_ON) ? GUIDE_BY_PULSE : GUIDE_BY_RATE_SHIFT;
+            if (m_GuideMode == GUIDE_BY_PULSE && !m_HasAuxGuide)
+                LOG_WARN("Motor firmware is older than 6.12 and has no AUX guide command: guiding by rate shift.");
             return true;
         }
 
@@ -1476,18 +1504,15 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
     // For Equatorial mounts, use regular guiding.
     if (m_MountType != ALT_AZ)
     {
-        if (m_GuideMode == GUIDE_BY_PULSE) {
-            const uint8_t ticks = std::min(255u, ms / 10);
-            AUXBuffer data(2);
-            data[0] = rate;
-            data[1] = ticks;
-            AUXCommand cmd(MC_AUX_GUIDE, APP, axis == AXIS_DE ? ALT : AZM, data);
-            if (axis == AXIS_DE)
-                m_GuideDETimer.start(ticks * 10);
-            else
-                m_GuideRATimer.start(ticks * 10);
-            return sendAUXCommand(cmd);
-        } else if (m_GuideMode == GUIDE_BY_RATE_SHIFT) {
+        const GuidingMode mode = (m_GuideMode == GUIDE_BY_PULSE && !m_HasAuxGuide) ? GUIDE_BY_RATE_SHIFT : m_GuideMode;
+        if (mode == GUIDE_BY_PULSE)
+        {
+            m_GuideRemainingMs[axis] = ms;
+            m_GuidePulseRate[axis] = rate;
+            return sendGuideChunk(axis);
+        }
+        else if (mode == GUIDE_BY_RATE_SHIFT)
+        {
             // calc rate shift & new rate
             const double rate_shift = TRACKRATE_SIDEREAL * ((double)rate / 100.0);
             const double new_rate = this->m_TrackRates[axis] + rate_shift;
@@ -1504,7 +1529,9 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
 
             //finished
             return status;
-        } else {
+        }
+        else
+        {
             return false;
         }
     }
@@ -1517,6 +1544,25 @@ bool CelestronAUX::guidePulse(INDI_EQ_AXIS axis, uint32_t ms, int8_t rate)
 
     return true;
 }
+/////////////////////////////////////////////////////////////////////////////////////
+/// Send the next MC_AUX_GUIDE pulse of at most 2.55 s; the guide timer sends the rest.
+/////////////////////////////////////////////////////////////////////////////////////
+bool CelestronAUX::sendGuideChunk(INDI_EQ_AXIS axis)
+{
+    const uint32_t chunkMs = std::min(2550u, m_GuideRemainingMs[axis]);
+    m_GuideRemainingMs[axis] -= chunkMs;
+    const uint8_t ticks = static_cast<uint8_t>(chunkMs / 10);
+    AUXBuffer data(2);
+    data[0] = m_GuidePulseRate[axis];
+    data[1] = ticks;
+    AUXCommand cmd(MC_AUX_GUIDE, APP, axis == AXIS_DE ? ALT : AZM, data);
+    if (axis == AXIS_DE)
+        m_GuideDETimer.start(chunkMs);
+    else
+        m_GuideRATimer.start(chunkMs);
+    return sendAUXCommand(cmd);
+}
+
 /////////////////////////////////////////////////////////////////////////////////////
 ///
 /////////////////////////////////////////////////////////////////////////////////////
@@ -3042,6 +3088,25 @@ bool CelestronAUX::Abort()
     stopAxis(AXIS_ALT);
     m_GuideOffset[AXIS_AZ] = m_GuideOffset[AXIS_ALT] = 0;
     TrackState = SCOPE_IDLE;
+
+    // Cancel any guide pulse in progress so no further MC_AUX_GUIDE chunks are sent.
+    m_GuideRemainingMs[AXIS_RA] = m_GuideRemainingMs[AXIS_DE] = 0;
+    m_GuideRATimer.stop();
+    m_GuideDETimer.stop();
+    if (GuideWENP.getState() == IPS_BUSY)
+    {
+        GuideWENP[0].setValue(0);
+        GuideWENP[1].setValue(0);
+        GuideWENP.setState(IPS_IDLE);
+        GuideWENP.apply();
+    }
+    if (GuideNSNP.getState() == IPS_BUSY)
+    {
+        GuideNSNP[0].setValue(0);
+        GuideNSNP[1].setValue(0);
+        GuideNSNP.setState(IPS_IDLE);
+        GuideNSNP.apply();
+    }
 
     if (HorizontalCoordsNP.getState() != IPS_IDLE)
     {

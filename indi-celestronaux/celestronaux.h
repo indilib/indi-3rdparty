@@ -312,6 +312,15 @@ class CelestronAUX :
         // Should we guid by using PULSE command or by updating temporarly the GUIDING
         GuidingMode m_GuideMode = GUIDE_BY_PULSE;
 
+        // MC_AUX_GUIDE needs motor firmware 6.12 or later on both axes (as in INDI Core's celestrongps);
+        // older firmware guides by rate shift.
+        bool m_HasAuxGuide {true};
+
+        // MC_AUX_GUIDE pulses last at most 2.55 s; longer pulses are sent in chunks (indexed by INDI_EQ_AXIS).
+        uint32_t m_GuideRemainingMs[2] {0, 0};
+        int8_t m_GuidePulseRate[2] {0, 0};
+        bool sendGuideChunk(INDI_EQ_AXIS axis);
+
         TelescopePierSide m_TargetPierSide {PIER_UNKNOWN};
 
         // Tracking targets
