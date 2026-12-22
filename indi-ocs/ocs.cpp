@@ -2211,7 +2211,8 @@ bool OCS::sendOCSCommandBlind(const char *cmd)
     /* Add mutex */
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(PortFD, TCIFLUSH);
-    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK)
+    {
         LOGF_ERROR("CHECK CONNECTION: Error sending command %s", cmd);
         waitingForResponse = false;
         return 0; //Fail if we can't write
@@ -2225,7 +2226,8 @@ bool OCS::sendOCSCommandBlind(const char *cmd)
  * *******************************************************************/
 bool OCS::sendOCSCommand(const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return false;
     }
     blockUntilClear();
@@ -2241,7 +2243,8 @@ bool OCS::sendOCSCommand(const char *cmd)
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(PortFD, TCIFLUSH);
 
-    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return false;
@@ -2255,7 +2258,8 @@ bool OCS::sendOCSCommand(const char *cmd)
     //waitingForResponse = false;
     clearBlock();
 
-    if (nbytes_read < 1) {
+    if (nbytes_read < 1)
+    {
         LOG_WARN("Timeout/Error on response. Check connection.");
         return false;
     }
@@ -2268,7 +2272,8 @@ bool OCS::sendOCSCommand(const char *cmd)
  * **********************************************************/
 int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2283,7 +2288,8 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
     /* Add mutex */
     std::unique_lock<std::mutex> guard(ocsCommsLock);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
@@ -2293,7 +2299,8 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         clearBlock();
         return error_type;
     }
@@ -2301,9 +2308,12 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //given this function that should always be true, as should nbytes_read always be 1
+    if (nbytes_read < RB_MAX_LEN)   //given this function that should always be true, as should nbytes_read always be 1
+    {
         data[nbytes_read] = '\0';
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back (which should never happen), last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2320,7 +2330,8 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
  * ************************************************/
 int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2336,7 +2347,8 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIFLUSH);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
@@ -2349,9 +2361,12 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //If within buffer, terminate string with \0 (in case it didn't find the #)
+    if (nbytes_read < RB_MAX_LEN)   //If within buffer, terminate string with \0 (in case it didn't find the #)
+    {
         data[nbytes_read] = '\0'; //Indexed at 0, so this is the byte passed it
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back, last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2360,14 +2375,16 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     //waitingForResponse = false;
     clearBlock();
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         LOGF_DEBUG("Error %d", error_type);
         LOG_DEBUG("Flushing connection");
         tcflush(fd, TCIOFLUSH);
         return error_type;
     }
 
-    if (sscanf(data, "%lf", value) != 1) {
+    if (sscanf(data, "%lf", value) != 1)
+    {
         LOG_WARN("Invalid response, check connection");
         LOG_DEBUG("Flushing connection");
         tcflush(fd, TCIOFLUSH);
@@ -2382,7 +2399,8 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
  * **********************************************/
 int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2398,7 +2416,8 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIFLUSH);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
@@ -2411,9 +2430,12 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //If within buffer, terminate string with \0 (in case it didn't find the #)
+    if (nbytes_read < RB_MAX_LEN)   //If within buffer, terminate string with \0 (in case it didn't find the #)
+    {
         data[nbytes_read] = '\0'; //Indexed at 0, so this is the byte passed it
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back, last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2422,13 +2444,15 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
     //waitingForResponse = false;
     clearBlock();
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         LOGF_DEBUG("Error %d", error_type);
         LOG_DEBUG("Flushing connection");
         tcflush(fd, TCIOFLUSH);
         return error_type;
     }
-    if (sscanf(data, "%i", value) != 1) {
+    if (sscanf(data, "%i", value) != 1)
+    {
         LOG_WARN("Invalid response, check connection");
         LOG_DEBUG("Flushing connection");
         tcflush(fd, TCIOFLUSH);
@@ -2443,7 +2467,8 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
  * *************************************************************************/
 int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2459,7 +2484,8 @@ int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char 
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIFLUSH);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
@@ -2472,9 +2498,12 @@ int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char 
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //If within buffer, terminate string with \0 (in case it didn't find the #)
+    if (nbytes_read < RB_MAX_LEN)   //If within buffer, terminate string with \0 (in case it didn't find the #)
+    {
         data[nbytes_read] = '\0'; //Indexed at 0, so this is the byte passed it
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back, last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2483,7 +2512,8 @@ int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char 
     //waitingForResponse = false;
     clearBlock();
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         LOGF_DEBUG("Error %d", error_type);
         return error_type;
     }
@@ -2525,10 +2555,12 @@ int OCS::flushIO(int fd)
     int nbytes_read = 0;
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIOFLUSH);
-    do {
+    do
+    {
         char discard_data[RB_MAX_LEN] = {0};
         error_type = tty_nread_section_expanded(fd, discard_data, RB_MAX_LEN, '#', 0, 1000, &nbytes_read);
-        if (error_type >= 0) {
+        if (error_type >= 0)
+        {
             LOGF_DEBUG("flushIO: Information in buffer: Bytes: %u, string: %s", nbytes_read, discard_data);
         }
         //LOGF_DEBUG("flushIO: error_type = %i", error_type);
