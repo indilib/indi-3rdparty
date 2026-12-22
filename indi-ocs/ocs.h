@@ -504,6 +504,7 @@ class OCS : public INDI::Dome, public INDI::WeatherInterface
         char last_shutter_status[RB_MAX_LEN] {};
         char last_shutter_error[RB_MAX_LEN] {};
         IPState ControlShutter(ShutterOperation operation) override;
+        void setShutterMoving(ShutterOperation direction);
 
         // Dome control
         //-------------

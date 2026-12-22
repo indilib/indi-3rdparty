@@ -831,18 +831,12 @@ void OCS::TimerHit()
         const char *roof_detail = split ? split : "";
         if (strcmp(roof_motion, "o") == 0)
         {
-            if (getShutterState() != SHUTTER_MOVING)
-            {
-                setShutterState(SHUTTER_MOVING);
-            }
+            setShutterMoving(SHUTTER_OPEN);
             snprintf(roof_message, sizeof(roof_message), "Opening, travel %s", roof_detail);
         }
         else if (strcmp(roof_motion, "c") == 0)
         {
-            if (getShutterState() != SHUTTER_MOVING)
-            {
-                setShutterState(SHUTTER_MOVING);
-            }
+            setShutterMoving(SHUTTER_CLOSE);
             snprintf(roof_message, sizeof(roof_message), "Closing, travel %s", roof_detail);
         }
         else if (strcmp(roof_motion, "i") == 0)
@@ -1722,6 +1716,8 @@ IPState OCS::ControlShutter(ShutterOperation operation)
             sendOCSCommandBlind(OCS_roof_close);
         }
     }
+    // Park and UnPark call this directly, so the shutter switches still show the last position
+    setShutterMoving(operation);
 
     // We have to delay the polling timer to account for the delays built
     // into the functions feeding into the OCS get roof status function
@@ -1731,6 +1727,20 @@ IPState OCS::ControlShutter(ShutterOperation operation)
     SetTimer(static_cast<uint32_t>(ROOF_TIME_PRE_MOTION * 1000) + 500);
 
     return IPS_BUSY;
+}
+
+/***********************************************************************
+ * Clients take the direction of a moving shutter from the switch that is
+ * on, so set it as well as the Busy state
+ ***********************************************************************/
+void OCS::setShutterMoving(ShutterOperation direction)
+{
+    if (getShutterState() != SHUTTER_MOVING || DomeShutterSP.findOnSwitchIndex() != direction)
+    {
+        DomeShutterSP.reset();
+        DomeShutterSP[direction].setState(ISS_ON);
+        setShutterState(SHUTTER_MOVING);
+    }
 }
 
 /**************

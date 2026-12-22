@@ -261,6 +261,41 @@ def test_serial_queued_command(driver):
                      "dome unparked")
 
 
+def shutter(rig):
+    values = rig.values("DOME_SHUTTER.*")
+    on = [name for name in ("SHUTTER_OPEN", "SHUTTER_CLOSE") if values.get(f"DOME_SHUTTER.{name}") == "On"]
+    return rig.get("DOME_SHUTTER._STATE"), on
+
+
+def test_shutter_direction(driver):
+    # Clients such as KStars take the direction of a Busy shutter from which switch is on
+    with Session(driver, **{":RS#": "i,OPEN#"}) as (mock, rig):
+        rig.connect()
+        wait_for(lambda: shutter(rig) == ("Ok", ["SHUTTER_OPEN"]), 5, "roof open")
+        rig.set("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK=On;SHUTTER_OPEN_ON_UNPARK=On")
+        wait_for(lambda: rig.get("DOME_SHUTTER_PARK_POLICY.SHUTTER_OPEN_ON_UNPARK") == "On", 5, "shutter park policy")
+        rig.set("DOME_PARK.PARK=On")
+        mock.replies[":RS#"] = "c,OPEN#"
+        time.sleep(2.5)
+        check(shutter(rig) == ("Busy", ["SHUTTER_CLOSE"]), f"closing on park shows as closing, got {shutter(rig)}")
+        mock.replies[":RS#"] = "i,CLOSED#"
+        mock.replies[":DU#"] = "P#"
+        wait_for(lambda: shutter(rig) == ("Ok", ["SHUTTER_CLOSE"]), 5, "roof closed")
+        wait_for(lambda: rig.get("DOME_PARK._STATE") == "Ok", 5, "dome parked")
+
+        rig.set("DOME_PARK.UNPARK=On")
+        mock.replies[":RS#"] = "o,CLOSED#"
+        mock.replies[":DU#"] = "I#"
+        time.sleep(2.5)
+        check(shutter(rig) == ("Busy", ["SHUTTER_OPEN"]), f"opening on unpark shows as opening, got {shutter(rig)}")
+        mock.replies[":RS#"] = "i,OPEN#"
+        wait_for(lambda: shutter(rig) == ("Ok", ["SHUTTER_OPEN"]), 5, "roof open again")
+
+        mock.replies[":RS#"] = "c,No Error#"
+        time.sleep(2)
+        check(shutter(rig) == ("Busy", ["SHUTTER_CLOSE"]), f"a close started by OCS shows as closing, got {shutter(rig)}")
+
+
 TESTS = {name[len("test_"):]: test for name, test in globals().items() if name.startswith("test_")}
 
 if __name__ == "__main__":

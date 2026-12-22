@@ -10,6 +10,8 @@ Version 1.8
     delays plus 1 second
     Fixed the roof sometimes not closing on park over USB or serial, as the port was cleared
     before the roof close command had been sent
+    A moving roof/shutter now shows the direction it is moving in. Clients such as KStars showed
+    "Opening" while the roof closed on park, and the reverse on unpark
 
 Version 1.7
     Fixed driver crashes on roof faults and on a dome goto with no reply
