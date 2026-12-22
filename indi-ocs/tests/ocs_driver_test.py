@@ -11,12 +11,12 @@ import time
 # ctest runs this from the source tree, keep it free of __pycache__
 sys.dont_write_bytecode = True
 
-from ocs_mock import MockOCS, Rig, sleep_until, wait_for  # noqa: E402
+from ocs_mock import MockOCS, Rig, SerialMockOCS, sleep_until, wait_for  # noqa: E402
 
 
 class Session:
-    def __init__(self, driver, **replies):
-        self.mock = MockOCS(**replies)
+    def __init__(self, driver, mock_class=MockOCS, **replies):
+        self.mock = mock_class(**replies)
         self.rig = Rig(driver, self.mock)
 
     def __enter__(self):
@@ -232,6 +232,33 @@ def test_slow_replies(driver):
         check(":RO#" in sent, "unparking opens the roof")
         check("Timeout/Error on response" not in rig.transcript(), "the slow :DR# reply is read")
         check(not park_alerts(rig.transcript()), "unpark is not reported as failed")
+
+
+def test_serial_queued_command(driver):
+    # Park sends :RC# without waiting for a reply and then :DP# at once. Before :DP# the
+    # driver clears the port, which must not throw away a :RC# that is not yet sent.
+    with Session(driver, mock_class=SerialMockOCS) as (mock, rig):
+        rig.connect()
+        rig.set("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK=On")
+        wait_for(lambda: rig.get("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK") == "On", 5, "shutter park policy")
+        for attempt in range(5):
+            mock.reading.clear()
+            time.sleep(0.2)
+            since = time.monotonic()
+            rig.set("DOME_PARK.PARK=On")
+            time.sleep(0.5)
+            mock.reading.set()
+            wait_for(lambda: ":DP#" in mock.commands(since), 5, "park command")
+            check(":RC#" in mock.commands(since), f"park {attempt + 1}: the roof close command reaches OCS")
+            mock.replies[":DU#"] = "P#"
+            wait_for(lambda: rig.values("DOME_PARK.*").get("DOME_PARK.PARK") == "On" and
+                     rig.get("DOME_PARK._STATE") == "Ok", 5, "dome parked")
+            since = time.monotonic()
+            rig.set("DOME_PARK.UNPARK=On")
+            wait_for(lambda: ":DR#" in mock.commands(since), 5, "unpark command")
+            mock.replies[":DU#"] = "I#"
+            wait_for(lambda: rig.get("DOME_PARK.UNPARK") == "On" and rig.get("DOME_PARK._STATE") == "Ok", 5,
+                     "dome unparked")
 
 
 TESTS = {name[len("test_"):]: test for name, test in globals().items() if name.startswith("test_")}

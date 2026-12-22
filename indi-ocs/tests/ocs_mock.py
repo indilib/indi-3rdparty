@@ -7,13 +7,16 @@ Replies follow OCS ProcessCmds.cpp framing: string replies end in '#',
 numeric (0/1) replies are unframed, and commands that return nothing send no bytes.
 An unknown command gets an unframed 0, as OCS does."""
 import os
+import pty
 import re
+import select
 import signal
 import socket
 import subprocess
 import tempfile
 import threading
 import time
+import tty
 
 DEVICE = "OCS"
 
@@ -81,14 +84,17 @@ class MockOCS:
                 while b"#" in buffer:
                     end = buffer.index(b"#") + 1
                     command, buffer = buffer[:end].decode("latin1"), buffer[end:]
-                    with self.lock:
-                        self.log.append((time.monotonic(), command))
-                    time.sleep(self.stalls.get(command, 0))
-                    answer = "" if self.silent else self.reply(command)
+                    answer = self.handle(command)
                     if answer:
                         connection.sendall(answer.encode())
         except OSError:
             pass
+
+    def handle(self, command):
+        with self.lock:
+            self.log.append((time.monotonic(), command))
+        time.sleep(self.stalls.get(command, 0))
+        return "" if self.silent else self.reply(command)
 
     def commands(self, since=0.0):
         with self.lock:
@@ -96,6 +102,52 @@ class MockOCS:
 
     def close(self):
         self.server.close()
+
+
+class SerialMockOCS(MockOCS):
+    """MockOCS on a pseudo terminal, for the serial connection. While .reading is clear the
+    mock stops reading, so what the driver writes stays queued in the terminal unsent."""
+
+    def __init__(self, **replies):
+        super().__init__(**replies)
+        self.server.close()
+        self.master, slave = pty.openpty()
+        tty.setraw(slave)
+        self.path = os.ttyname(slave)
+        self.slave = slave
+        self.reading = threading.Event()
+        self.reading.set()
+        threading.Thread(target=self._serve_serial, daemon=True).start()
+
+    def _serve_serial(self):
+        buffer = b""
+        while True:
+            if not self.reading.is_set():
+                time.sleep(0.01)
+                continue
+            try:
+                ready, _, _ = select.select([self.master], [], [], 0.05)
+                if not ready:
+                    continue
+                buffer += os.read(self.master, 256)
+            except OSError:
+                return
+            while b"#" in buffer:
+                end = buffer.index(b"#") + 1
+                command, buffer = buffer[:end].decode("latin1"), buffer[end:]
+                answer = self.handle(command)
+                try:
+                    if answer:
+                        os.write(self.master, answer.encode())
+                except OSError:
+                    return
+
+    def close(self):
+        for fd in (self.master, self.slave):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 class Rig:
@@ -154,8 +206,12 @@ class Rig:
         return self.values(name).get(name)
 
     def connect(self):
-        self.set("CONNECTION_MODE.CONNECTION_TCP=On")
-        self.set(f"DEVICE_ADDRESS.ADDRESS;PORT=127.0.0.1;{self.mock.port}")
+        if isinstance(self.mock, SerialMockOCS):
+            self.set("CONNECTION_MODE.CONNECTION_SERIAL=On")
+            self.set(f"DEVICE_PORT.PORT={self.mock.path}")
+        else:
+            self.set("CONNECTION_MODE.CONNECTION_TCP=On")
+            self.set(f"DEVICE_ADDRESS.ADDRESS;PORT=127.0.0.1;{self.mock.port}")
         self.set("CONNECTION.CONNECT=On")
         wait_for(lambda: self.get("CONNECTION.CONNECT") == "On", 15, "connection")
         time.sleep(2)

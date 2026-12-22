@@ -2391,7 +2391,7 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     {
         LOGF_DEBUG("Error %d", error_type);
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return error_type;
     }
 
@@ -2399,7 +2399,7 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     {
         LOG_WARN("Invalid response, check connection");
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return RES_ERR_FORMAT; //-1001, so as not to conflict with TTY_RESPONSE;
     }
 
@@ -2462,14 +2462,14 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
     {
         LOGF_DEBUG("Error %d", error_type);
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return error_type;
     }
     if (sscanf(data, "%i", value) != 1)
     {
         LOG_WARN("Invalid response, check connection");
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return RES_ERR_FORMAT; //-1001, so as not to conflict with TTY_RESPONSE;
     }
 
@@ -2566,11 +2566,11 @@ int OCS::getCommandIntFromCharResponse(int fd, char *data, int *response, const 
  * ********************/
 int OCS::flushIO(int fd)
 {
-    tcflush(fd, TCIOFLUSH);
+    tcflush(fd, TCIFLUSH);
     int error_type = 0;
     int nbytes_read = 0;
     std::unique_lock<std::mutex> guard(ocsCommsLock);
-    tcflush(fd, TCIOFLUSH);
+    tcflush(fd, TCIFLUSH);
     do
     {
         char discard_data[RB_MAX_LEN] = {0};

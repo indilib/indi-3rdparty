@@ -8,6 +8,8 @@ Version 1.8
     Park and unpark no longer report a dome error when OCS answers late. After a roof open, close
     or stop, and for a dome unpark, the driver waits for a reply for as long as the roof interlock
     delays plus 1 second
+    Fixed the roof sometimes not closing on park over USB or serial, as the port was cleared
+    before the roof close command had been sent
 
 Version 1.7
     Fixed driver crashes on roof faults and on a dome goto with no reply
