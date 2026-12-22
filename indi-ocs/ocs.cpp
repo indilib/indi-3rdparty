@@ -812,11 +812,13 @@ void OCS::TimerHit()
     // Get the roof/shutter status
     char roof_status_response[RB_MAX_LEN] = {0};
     int roof_status_error_or_fail = 0;
-    if (hasRoof) {
+    if (hasRoof)
+    {
         roof_status_error_or_fail = getCommandSingleCharErrorOrLongResponse(PortFD, roof_status_response,
-                                                                            OCS_get_roof_status);
+                                    OCS_get_roof_status);
     }
-    if (roof_status_error_or_fail > 1) {
+    if (roof_status_error_or_fail > 1)
+    {
         bool roof_was_in_error = (getShutterState() == SHUTTER_ERROR);
 
         LOGF_DEBUG("roof_was_in_error, %d", roof_was_in_error);
@@ -827,50 +829,75 @@ void OCS::TimerHit()
         const char *roof_motion = split ? split : "";
         split = strtok(NULL, ",");
         const char *roof_detail = split ? split : "";
-        if (strcmp(roof_motion, "o") == 0) {
-            if (getShutterState() != SHUTTER_MOVING) {
+        if (strcmp(roof_motion, "o") == 0)
+        {
+            if (getShutterState() != SHUTTER_MOVING)
+            {
                 setShutterState(SHUTTER_MOVING);
             }
             snprintf(roof_message, sizeof(roof_message), "Opening, travel %s", roof_detail);
-        } else if (strcmp(roof_motion, "c") == 0) {
-            if (getShutterState() != SHUTTER_MOVING) {
+        }
+        else if (strcmp(roof_motion, "c") == 0)
+        {
+            if (getShutterState() != SHUTTER_MOVING)
+            {
                 setShutterState(SHUTTER_MOVING);
             }
             snprintf(roof_message, sizeof(roof_message), "Closing, travel %s", roof_detail);
-        } else if (strcmp(roof_motion, "i") == 0) {
-            if (strcmp(roof_detail, "OPEN") == 0) {
-                if (getShutterState() != SHUTTER_OPENED) {
+        }
+        else if (strcmp(roof_motion, "i") == 0)
+        {
+            if (strcmp(roof_detail, "OPEN") == 0)
+            {
+                if (getShutterState() != SHUTTER_OPENED)
+                {
                     setShutterState(SHUTTER_OPENED);
                 }
                 snprintf(roof_message, sizeof(roof_message), "Idle - Open");
-            } else if (strcmp(roof_detail, "CLOSED") == 0) {
-                if (getShutterState() != SHUTTER_CLOSED) {
+            }
+            else if (strcmp(roof_detail, "CLOSED") == 0)
+            {
+                if (getShutterState() != SHUTTER_CLOSED)
+                {
                     setShutterState(SHUTTER_CLOSED);
                 }
                 snprintf(roof_message, sizeof(roof_message), "Idle - Closed");
-            } else if (strcmp(roof_detail, "No Error") == 0) {
+            }
+            else if (strcmp(roof_detail, "No Error") == 0)
+            {
                 // Stopped between the limits, or a fault has been cleared
-                if (getShutterState() == SHUTTER_MOVING || getShutterState() == SHUTTER_ERROR) {
+                if (getShutterState() == SHUTTER_MOVING || getShutterState() == SHUTTER_ERROR)
+                {
                     setShutterState(SHUTTER_UNKNOWN);
                 }
                 snprintf(roof_message, sizeof(roof_message), "Idle - No Error");
-            } else if (strcmp(roof_detail, "Waiting for mount to park") == 0) {
+            }
+            else if (strcmp(roof_detail, "Waiting for mount to park") == 0)
+            {
                 snprintf(roof_message, sizeof(roof_message), "Waiting for mount to park");
-            } else {
+            }
+            else
+            {
                 // Must be an error message
                 snprintf(roof_message, sizeof(roof_message), "Roof/shutter: %s", roof_detail);
-                if (getShutterState() != SHUTTER_ERROR) {
+                if (getShutterState() != SHUTTER_ERROR)
+                {
                     setShutterState(SHUTTER_ERROR);
                 }
             }
         }
 
-        if (strcmp(last_shutter_status, roof_message) != 0) {
-            if (getShutterState() == SHUTTER_ERROR) {
+        if (strcmp(last_shutter_status, roof_message) != 0)
+        {
+            if (getShutterState() == SHUTTER_ERROR)
+            {
                 LOGF_ERROR("Roof/shutter error - %s", roof_message);
-            } else {
+            }
+            else
+            {
                 LOGF_DEBUG("Roof/shutter is %s", roof_message);
-                if (roof_was_in_error) {
+                if (roof_was_in_error)
+                {
                     LOG_INFO("Roof/shutter error cleared");
                 }
             }
@@ -882,15 +909,19 @@ void OCS::TimerHit()
     }
 
     // Dome updates
-    if (hasDome) {
+    if (hasDome)
+    {
         // Get the dome status
         char dome_message[10] = {0};
         char dome_status_response[RB_MAX_LEN] = {0};
         int dome_status_error_or_fail  = getCommandSingleCharErrorOrLongResponse(PortFD, dome_status_response,
-                                                                                 OCS_get_dome_status);
-        if (dome_status_error_or_fail > 1) { //> 1 as an OCS error would be 1 char in response
-            if (strcmp(dome_status_response, "H") == 0) {
-                if (getDomeState() != DOME_IDLE) {
+                                         OCS_get_dome_status);
+        if (dome_status_error_or_fail > 1)   //> 1 as an OCS error would be 1 char in response
+        {
+            if (strcmp(dome_status_response, "H") == 0)
+            {
+                if (getDomeState() != DOME_IDLE)
+                {
                     setDomeState(DOME_IDLE);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_ON);
@@ -898,8 +929,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Home");
-            } else if (strcmp(dome_status_response, "P") == 0) {
-                if (getDomeState() != DOME_PARKED) {
+            }
+            else if (strcmp(dome_status_response, "P") == 0)
+            {
+                if (getDomeState() != DOME_PARKED)
+                {
                     SetParked(true);
                     ParkSP[0].setState(ISS_ON);
                     ParkSP[1].setState(ISS_OFF);
@@ -907,8 +941,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Parked");
-            } else if (strcmp(dome_status_response, "K") == 0) {
-                if (getDomeState() != DOME_PARKING) {
+            }
+            else if (strcmp(dome_status_response, "K") == 0)
+            {
+                if (getDomeState() != DOME_PARKING)
+                {
                     setDomeState(DOME_PARKING);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_OFF);
@@ -916,8 +953,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Parking");
-            } else if (strcmp(dome_status_response, "S") == 0) {
-                if (getDomeState() != DOME_MOVING) {
+            }
+            else if (strcmp(dome_status_response, "S") == 0)
+            {
+                if (getDomeState() != DOME_MOVING)
+                {
                     setDomeState(DOME_MOVING);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_ON);
@@ -925,8 +965,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Slewing");
-            } else if (strcmp(dome_status_response, "I") == 0) {
-                if (getDomeState() != DOME_IDLE) {
+            }
+            else if (strcmp(dome_status_response, "I") == 0)
+            {
+                if (getDomeState() != DOME_IDLE)
+                {
                     setDomeState(DOME_IDLE);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_ON);
@@ -937,7 +980,9 @@ void OCS::TimerHit()
             }
             IUSaveText(&DomeStatusT[0], dome_message);
             IDSetText(&DomeStatusTP, nullptr);
-        } else {
+        }
+        else
+        {
             LOGF_WARN("Communication error on get Dome status %s, this update aborted, will try again...", OCS_get_dome_status);
             LOGF_WARN("Received %s", dome_status_response);
         }
@@ -946,12 +991,15 @@ void OCS::TimerHit()
         char dome_position_response[RB_MAX_LEN] = {0};
         double position = conversion_error ;
         int dome_position_error_or_fail = getCommandDoubleResponse(PortFD, &position, dome_position_response,
-                                                                   OCS_get_dome_azimuth);
-        if (dome_position_error_or_fail > 1 && position != conversion_error) {
+                                          OCS_get_dome_azimuth);
+        if (dome_position_error_or_fail > 1 && position != conversion_error)
+        {
             // DomeAbsPosN->value = position;
             DomeAbsPosNP[0].setValue(position);
             DomeAbsPosNP.apply();
-        } else {
+        }
+        else
+        {
             LOGF_WARN("Communication error on get Dome position %s, this update aborted, will try again...", OCS_get_dome_azimuth);
             LOGF_WARN("Received %s", dome_position_response);
         }
@@ -1654,16 +1702,21 @@ bool OCS::Abort()
  * ********************/
 IPState OCS::ControlShutter(ShutterOperation operation)
 {
-    if (operation == SHUTTER_OPEN) {
+    if (operation == SHUTTER_OPEN)
+    {
         // Sending roof/shutter commands clears any OCS roof errors so we need to do the same here
         indi_strlcpy(last_shutter_error, "", RB_MAX_LEN);
         sendOCSCommandBlind(OCS_roof_open);
     }
-    else if (operation == SHUTTER_CLOSE) {
-        if (INDI::Dome::isLocked()) {
+    else if (operation == SHUTTER_CLOSE)
+    {
+        if (INDI::Dome::isLocked())
+        {
             LOG_WARN("Cannot close shutter, Dome is locked by unparked mount");
             return IPS_ALERT;
-        } else {
+        }
+        else
+        {
             // Sending roof/shutter commands clears any OCS roof errors so we need to do the same here
             indi_strlcpy(last_shutter_error, "", RB_MAX_LEN);
             sendOCSCommandBlind(OCS_roof_close);
