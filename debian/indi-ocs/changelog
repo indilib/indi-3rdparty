@@ -1,3 +1,8 @@
+indi-ocs (1.8) nobel; urgency=medium
+
+  * New release - Park and unpark no longer report a dome error when OCS
+    answers late after a roof command or a dome unpark
+
 indi-ocs (1.7) nobel; urgency=medium
 
   * New release - Fixed crashes on roof faults and dome goto errors, weather

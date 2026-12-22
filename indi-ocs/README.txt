@@ -1,8 +1,13 @@
-Observatory Control System (OCS) Indi Driver V1.7
+Observatory Control System (OCS) Indi Driver V1.8
 -------------------------------------------------
 
 An Indi driver for the OCS (https://onstep.groups.io/g/onstep-ocs/wiki)
   Copyright (C) 2023-2025 Ed Lee
+
+Version 1.8
+    Park and unpark no longer report a dome error when OCS answers late. After a roof open, close
+    or stop, and for a dome unpark, the driver waits for a reply for as long as the roof interlock
+    delays plus 1 second
 
 Version 1.7
     Fixed driver crashes on roof faults and on a dome goto with no reply
