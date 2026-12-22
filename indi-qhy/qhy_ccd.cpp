@@ -2503,9 +2503,14 @@ bool QHYCCD::StopStreaming()
     pthread_mutex_lock(&condMutex);
     m_ThreadRequest = StateAbort;
     pthread_cond_signal(&cv);
-    while (m_ThreadState == StateStream)
+    // A recording that reaches its duration or frame count is stopped from the imaging thread, inside
+    // Streamer->newFrame(). That thread must not wait for itself: streamVideo() ends when newFrame() returns.
+    if (!pthread_equal(pthread_self(), m_ImagingThread))
     {
-        pthread_cond_wait(&cv, &condMutex);
+        while (m_ThreadState == StateStream)
+        {
+            pthread_cond_wait(&cv, &condMutex);
+        }
     }
     pthread_mutex_unlock(&condMutex);
     StopQHYCCDLive(m_CameraHandle);
