@@ -47,7 +47,7 @@ if(INDI_BUILD_UNITTESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         endif()
     endforeach()
 
-    foreach(test connection roof dome_only relays weather_rule weather_connect comms_brief_silence comms_lost)
+    foreach(test connection roof dome_only relays weather_rule weather_connect comms_brief_silence comms_lost slow_replies)
         add_test(NAME ocs_${test}
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ocs_driver_test.py $<TARGET_FILE:indi_ocs> ${test})
         set_tests_properties(ocs_${test} PROPERTIES TIMEOUT 120)

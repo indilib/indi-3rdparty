@@ -4,6 +4,7 @@
 """Run one indi_ocs driver test against the mock OCS controller.
 
 Usage: ocs_driver_test.py <path/to/indi_ocs> <test>"""
+import re
 import sys
 import time
 
@@ -196,6 +197,41 @@ def test_comms_lost(driver):
         since = time.monotonic()
         time.sleep(4)
         check(len(mock.commands(since)) >= 3, "normal polling resumes when OCS replies again")
+
+
+def park_alerts(transcript):
+    return re.findall(r"<setSwitchVector[^>]*name=.DOME_PARK.[^>]*state=.Alert", transcript)
+
+
+def test_slow_replies(driver):
+    # OCS answers the command after :RC# or :RO# only once the 1.5 s roof interlock delay is over,
+    # and :DR# takes up to 0.5 s. Both are longer than the 1 s TCP and 0.1 s serial reply timeouts.
+    with Session(driver) as (mock, rig):
+        rig.connect()
+        rig.listen()
+        mock.stalls = {":RC#": 1.5, ":RO#": 1.5, ":DR#": 0.5}
+        rig.set("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK=On;SHUTTER_OPEN_ON_UNPARK=On")
+        wait_for(lambda: rig.get("DOME_SHUTTER_PARK_POLICY.SHUTTER_OPEN_ON_UNPARK") == "On", 5, "shutter park policy")
+        since = time.monotonic()
+        rig.set("DOME_PARK.PARK=On")
+        wait_for(lambda: ":DP#" in mock.commands(since), 5, "park command")
+        time.sleep(2)
+        sent = mock.commands(since)
+        check(sent.index(":RC#") < sent.index(":DP#"), "parking closes the roof first")
+        check("Timeout/Error on response" not in rig.transcript(), "the park reply after the roof delay is read")
+        check(not park_alerts(rig.transcript()), "park is not reported as failed")
+
+        mock.replies[":DU#"] = "P#"
+        wait_for(lambda: rig.get("DOME_PARK.PARK") == "On", 5, "dome parked")
+        since = time.monotonic()
+        rig.set("DOME_PARK.UNPARK=On")
+        wait_for(lambda: ":DR#" in mock.commands(since), 5, "unpark command")
+        mock.replies[":DU#"] = "I#"
+        time.sleep(3)
+        sent = mock.commands(since)
+        check(":RO#" in sent, "unparking opens the roof")
+        check("Timeout/Error on response" not in rig.transcript(), "the slow :DR# reply is read")
+        check(not park_alerts(rig.transcript()), "unpark is not reported as failed")
 
 
 TESTS = {name[len("test_"):]: test for name, test in globals().items() if name.startswith("test_")}

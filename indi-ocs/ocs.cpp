@@ -2218,6 +2218,12 @@ bool OCS::sendOCSCommandBlind(const char *cmd)
         return 0; //Fail if we can't write
         //return error_type;
     }
+    // OCS waits out the roof interlock delays while it handles these, so the
+    // commands that follow are answered late
+    if (!strcmp(cmd, OCS_roof_open) || !strcmp(cmd, OCS_roof_close) || !strcmp(cmd, OCS_roof_stop))
+    {
+        slow_replies_until = steadyMilliseconds() + slowReplyLimitMs();
+    }
     return 1;
 }
 
@@ -2250,7 +2256,9 @@ bool OCS::sendOCSCommand(const char *cmd)
         return false;
     }
 
-    error_type = tty_read_expanded(PortFD, response, 1, OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_read_expanded(PortFD, response, 1, timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
 
     tcflush(PortFD, TCIFLUSH);
@@ -2295,7 +2303,9 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
         return error_type;
     }
 
-    error_type = tty_read_expanded(fd, data, 1, OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_read_expanded(fd, data, 1, timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
@@ -2354,7 +2364,9 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
         return error_type;
     }
 
-    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
@@ -2423,7 +2435,9 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
         return error_type;
     }
 
-    error_type = tty_read_expanded(fd, data, sizeof(char), OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_read_expanded(fd, data, sizeof(char), timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
@@ -2491,7 +2505,9 @@ int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char 
         return error_type;
     }
 
-    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
@@ -2640,6 +2656,29 @@ void OCS::noteReply(bool replied)
 int64_t OCS::commsSilenceLimitMs()
 {
     return static_cast<int64_t>((ROOF_TIME_PRE_MOTION + ROOF_TIME_POST_MOTION) * 1000) + COMMS_SILENCE_MARGIN_MS;
+}
+
+/*****************************************************************
+ * After :RO#, :RC# or :RH# OCS waits out the roof interlock delays
+ * before it answers the next command, and :DR# waits up to 0.5 s for
+ * the dome to start. Allow for both delays then, not only the normal
+ * reply time.
+ *****************************************************************/
+int64_t OCS::slowReplyLimitMs()
+{
+    return static_cast<int64_t>((ROOF_TIME_PRE_MOTION + ROOF_TIME_POST_MOTION) * 1000) + SLOW_REPLY_MARGIN_MS;
+}
+
+void OCS::replyTimeout(const char *cmd, long &seconds, long &microseconds)
+{
+    int64_t timeout = OCSTimeoutSeconds * 1000000 + OCSTimeoutMicroSeconds;
+    if ((!strcmp(cmd, OCS_restore_dome_park) || steadyMilliseconds() < slow_replies_until) &&
+            slowReplyLimitMs() * 1000 > timeout)
+    {
+        timeout = slowReplyLimitMs() * 1000;
+    }
+    seconds = timeout / 1000000;
+    microseconds = timeout % 1000000;
 }
 
 int64_t OCS::steadyMilliseconds()

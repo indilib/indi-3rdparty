@@ -35,6 +35,9 @@ class MockOCS:
         self.replies.update(replies)
         self.reject_relays = False
         self.silent = False
+        # Seconds OCS is busy handling a command before it reads the next one,
+        # e.g. the roof interlock delay after :RC#
+        self.stalls = {}
         self.log = []
         self.lock = threading.Lock()
         self.server = socket.socket()
@@ -80,6 +83,7 @@ class MockOCS:
                     command, buffer = buffer[:end].decode("latin1"), buffer[end:]
                     with self.lock:
                         self.log.append((time.monotonic(), command))
+                    time.sleep(self.stalls.get(command, 0))
                     answer = "" if self.silent else self.reply(command)
                     if answer:
                         connection.sendall(answer.encode())
@@ -125,6 +129,27 @@ class Rig:
             values[name[len(DEVICE) + 1:]] = value
         return values
 
+    def listen(self):
+        """Record everything the driver sends to clients, including messages and short-lived states."""
+        self.heard = []
+        client = socket.create_connection(("127.0.0.1", self.port))
+        client.sendall(b"<getProperties version='1.7'/>")
+
+        def receive():
+            while True:
+                try:
+                    data = client.recv(65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                self.heard.append(data.decode("latin1"))
+        threading.Thread(target=receive, daemon=True).start()
+        self.listener = client
+
+    def transcript(self):
+        return "".join(self.heard)
+
     def get(self, name):
         return self.values(name).get(name)
 
@@ -147,6 +172,8 @@ class Rig:
         return time.monotonic()
 
     def close(self):
+        if getattr(self, "listener", None):
+            self.listener.close()
         try:
             os.killpg(self.server.pid, signal.SIGKILL)
         except ProcessLookupError:

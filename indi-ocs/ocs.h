@@ -460,6 +460,8 @@ class OCS : public INDI::Dome, public INDI::WeatherInterface
         bool commsAvailable();
         void noteReply(bool replied);
         int64_t commsSilenceLimitMs();
+        int64_t slowReplyLimitMs();
+        void replyTimeout(const char *cmd, long &seconds, long &microseconds);
         static int64_t steadyMilliseconds();
         void blockUntilClear();
         void clearBlock();
@@ -490,6 +492,10 @@ class OCS : public INDI::Dome, public INDI::WeatherInterface
         std::atomic<bool> comms_lost {false};
         std::atomic<int64_t> comms_last_attempt {0};
         std::atomic<int64_t> comms_last_reply {0};
+
+        // OCS answers slowly for a while after a roof command, see replyTimeout()
+        static constexpr int SLOW_REPLY_MARGIN_MS = 1000;
+        std::atomic<int64_t> slow_replies_until {0};
 
         // Roof/Shutter control
         //---------------------
