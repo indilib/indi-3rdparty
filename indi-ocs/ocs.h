@@ -421,337 +421,356 @@ OnCue OCS lexicon end
 
 class OCS : public INDI::Dome, public INDI::WeatherInterface
 {
-  public:
-    OCS();
-    virtual ~OCS() override = default;
-    const char *getDefaultName() override;
-    virtual bool initProperties() override;
-    virtual void ISGetProperties(const char *dev) override;
-    virtual bool ISNewNumber(const char *dev,const char *name,double values[],char *names[],int n) override;
-    virtual bool ISNewText(const char *dev, const char *name, char *texts[], char *names[], int n) override;
-    bool updateProperties() override;
-    virtual bool ISNewSwitch(const char *dev, const char *name, ISState *states, char *names[], int n) override;
-    virtual bool saveConfigItems(FILE *fp) override;
-    virtual bool ISSnoopDevice(XMLEle *root) override;
-    virtual bool Handshake() override;
-    virtual bool Abort() override;
+    public:
+        OCS();
+        virtual ~OCS() override = default;
+        const char *getDefaultName() override;
+        virtual bool initProperties() override;
+        virtual void ISGetProperties(const char *dev) override;
+        virtual bool ISNewNumber(const char *dev, const char *name, double values[], char *names[], int n) override;
+        virtual bool ISNewText(const char *dev, const char *name, char *texts[], char *names[], int n) override;
+        bool updateProperties() override;
+        virtual bool ISNewSwitch(const char *dev, const char *name, ISState *states, char *names[], int n) override;
+        virtual bool saveConfigItems(FILE *fp) override;
+        virtual bool ISSnoopDevice(XMLEle *root) override;
+        virtual bool Handshake() override;
+        virtual bool Abort() override;
 
-  protected:
-    bool Connect() override;
-    bool Disconnect() override;
+    protected:
+        bool Connect() override;
+        bool Disconnect() override;
 
-    void TimerHit() override;
-    void SlowTimerHit();
-    virtual IPState updateWeather() override;
+        void TimerHit() override;
+        void SlowTimerHit();
+        virtual IPState updateWeather() override;
 
-    bool sendOCSCommand(const char *cmd);
-    bool sendOCSCommandBlind(const char *cmd);
-    int flushIO(int fd);
-    bool setRelayFromSwitch(ISwitchVectorProperty *svp, ISState *states, char *names[], int n, int relay);
-    int getCommandSingleCharResponse(int fd, char *data, const char *cmd); //Reimplemented from getCommandString
-    int getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char *cmd); //Reimplemented from getCommandString
-    int getCommandDoubleResponse(int fd, double *value, char *data,
-                                 const char *cmd); //Reimplemented from getCommandString Will return a double, and raw value.
-    int getCommandIntResponse(int fd, int *value, char *data, const char *cmd);
-    int getCommandIntFromCharResponse(int fd, char *data, int *response, const char *cmd); //Calls getCommandSingleCharErrorOrLongResponse with conversion of return
-    int charToInt(char *inString);
-    double charToDouble(char *inString);
-    bool commsAvailable();
-    void noteReply(bool replied);
-    int64_t commsSilenceLimitMs();
-    static int64_t steadyMilliseconds();
-    void blockUntilClear();
-    void clearBlock();
+        bool sendOCSCommand(const char *cmd);
+        bool sendOCSCommandBlind(const char *cmd);
+        int flushIO(int fd);
+        bool setRelayFromSwitch(ISwitchVectorProperty *svp, ISState *states, char *names[], int n, int relay);
+        int getCommandSingleCharResponse(int fd, char *data, const char *cmd); //Reimplemented from getCommandString
+        int getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char *cmd); //Reimplemented from getCommandString
+        int getCommandDoubleResponse(int fd, double *value, char *data,
+                                     const char *cmd); //Reimplemented from getCommandString Will return a double, and raw value.
+        int getCommandIntResponse(int fd, int *value, char *data, const char *cmd);
+        int getCommandIntFromCharResponse(int fd, char *data, int *response,
+                                          const char *cmd); //Calls getCommandSingleCharErrorOrLongResponse with conversion of return
+        int charToInt(char *inString);
+        double charToDouble(char *inString);
+        bool commsAvailable();
+        void noteReply(bool replied);
+        int64_t commsSilenceLimitMs();
+        int64_t slowReplyLimitMs();
+        void replyTimeout(const char *cmd, long &seconds, long &microseconds);
+        static int64_t steadyMilliseconds();
+        void blockUntilClear();
+        void clearBlock();
 
-    long int OCSTimeoutSeconds = 0;
-    long int OCSTimeoutMicroSeconds = 100000;
+        long int OCSTimeoutSeconds = 0;
+        long int OCSTimeoutMicroSeconds = 100000;
 
-private:
-    float minimum_OCS_fw = 3.08;
-    int conversion_error = -10000;
+    private:
+        float minimum_OCS_fw = 3.08;
+        int conversion_error = -10000;
 
-    // Capability queries on connection
-    void GetCapabilites();
-    bool hasDome = false;
-    bool hasRoof = false;
+        // Capability queries on connection
+        void GetCapabilites();
+        bool hasDome = false;
+        bool hasRoof = false;
 
-    // Timer for slow updates, once per minute
-    INDI::Timer SlowTimer;
+        // Timer for slow updates, once per minute
+        INDI::Timer SlowTimer;
 
-    // Command sequence enforcement
-    std::atomic<bool>waitingForResponse {false};
+        // Command sequence enforcement
+        std::atomic<bool>waitingForResponse {false};
 
-    // No reply handling, see commsAvailable()
-    static constexpr int COMMS_LOST_AFTER = 3;
-    static constexpr int COMMS_RETRY_MS = 5000;
-    static constexpr int COMMS_SILENCE_MARGIN_MS = 5000;
-    std::atomic<int> comms_failures {0};
-    std::atomic<bool> comms_lost {false};
-    std::atomic<int64_t> comms_last_attempt {0};
-    std::atomic<int64_t> comms_last_reply {0};
+        // No reply handling, see commsAvailable()
+        static constexpr int COMMS_LOST_AFTER = 3;
+        static constexpr int COMMS_RETRY_MS = 5000;
+        static constexpr int COMMS_SILENCE_MARGIN_MS = 5000;
+        std::atomic<int> comms_failures {0};
+        std::atomic<bool> comms_lost {false};
+        std::atomic<int64_t> comms_last_attempt {0};
+        std::atomic<int64_t> comms_last_reply {0};
 
-    // Roof/Shutter control
-    //---------------------
-    double ROOF_TIME_PRE_MOTION = 0;
-    double ROOF_TIME_POST_MOTION = 0;
-    char last_shutter_status[RB_MAX_LEN] {};
-    char last_shutter_error[RB_MAX_LEN] {};
-    IPState ControlShutter(ShutterOperation operation) override;
+        // OCS answers slowly for a while after a roof command, see replyTimeout()
+        static constexpr int SLOW_REPLY_MARGIN_MS = 1000;
+        std::atomic<int64_t> slow_replies_until {0};
 
-    // Dome control
-    //-------------
-    virtual IPState Park() override;
-    virtual IPState UnPark() override;
-    virtual bool SetCurrentPark() override;
-    virtual IPState MoveAbs(double az) override;
-    virtual bool Sync (double az) override;
-    bool ReturnHome();
-    bool ResetHome();
+        // Roof/Shutter control
+        //---------------------
+        double ROOF_TIME_PRE_MOTION = 0;
+        double ROOF_TIME_POST_MOTION = 0;
+        char last_shutter_status[RB_MAX_LEN] {};
+        char last_shutter_error[RB_MAX_LEN] {};
+        IPState ControlShutter(ShutterOperation operation) override;
+        void setShutterMoving(ShutterOperation direction);
 
-    enum {
-        ON_SWITCH,
-        OFF_SWITCH,
-        SWITCH_TOGGLE_COUNT
-    };
+        // Dome control
+        //-------------
+        virtual IPState Park() override;
+        virtual IPState UnPark() override;
+        virtual bool SetCurrentPark() override;
+        virtual IPState MoveAbs(double az) override;
+        virtual bool Sync (double az) override;
+        bool ReturnHome();
+        bool ResetHome();
 
-    // Main control tab controls
-    //--------------------------
-    ITextVectorProperty ShutterStatusTP;
-    IText ShutterStatusT[1] {};
-    ITextVectorProperty DomeStatusTP;
-    IText DomeStatusT[1] {};
-    enum {
-        DOME_SET_PARK,
-        DOME_RETURN_HOME,
-        DOME_SET_HOME,
-        DOME_CONTROL_COUNT
-    };
-    ISwitchVectorProperty DomeControlsSP;
-    ISwitch DomeControlsS[DOME_CONTROL_COUNT];
+        enum
+        {
+            ON_SWITCH,
+            OFF_SWITCH,
+            SWITCH_TOGGLE_COUNT
+        };
 
-
-    // Status tab controls
-    //--------------------
-    enum {
-        STATUS_FIRMWARE,
-        STATUS_ROOF_LAST_ERROR,
-        STATUS_MAINS,
-        STATUS_OCS_SAFETY,
-        STATUS_MCU_TEMPERATURE,
-        STATUS_ITEMS_COUNT
-    };
-    ITextVectorProperty Status_ItemsTP;
-    IText Status_ItemsT[STATUS_ITEMS_COUNT] {};
-
-    // Thermostat tab controls
-    //------------------------
-    bool thermostat_controls_enabled = false;
+        // Main control tab controls
+        //--------------------------
+        ITextVectorProperty ShutterStatusTP;
+        IText ShutterStatusT[1] {};
+        ITextVectorProperty DomeStatusTP;
+        IText DomeStatusT[1] {};
+        enum
+        {
+            DOME_SET_PARK,
+            DOME_RETURN_HOME,
+            DOME_SET_HOME,
+            DOME_CONTROL_COUNT
+        };
+        ISwitchVectorProperty DomeControlsSP;
+        ISwitch DomeControlsS[DOME_CONTROL_COUNT];
 
 
-    enum {
-        THERMOSTAT_TEMERATURE,
-        THERMOSTAT_HUMIDITY,
-        THERMOSTAT_COUNT
-    };
-    ITextVectorProperty Thermostat_StatusTP;
-    IText Thermostat_StatusT[THERMOSTAT_COUNT] {};
+        // Status tab controls
+        //--------------------
+        enum
+        {
+            STATUS_FIRMWARE,
+            STATUS_ROOF_LAST_ERROR,
+            STATUS_MAINS,
+            STATUS_OCS_SAFETY,
+            STATUS_MCU_TEMPERATURE,
+            STATUS_ITEMS_COUNT
+        };
+        ITextVectorProperty Status_ItemsTP;
+        IText Status_ItemsT[STATUS_ITEMS_COUNT] {};
 
-    enum {
-        THERMOSTAT_HEAT_SETPOINT,
-        THERMOSTAT_COOL_SETPOINT,
-        THERMOSTAT_HUMIDITY_SETPOINT,
-        THERMOSTAT_SETPOINT_COUNT
-    };
-
-    INumberVectorProperty Thermostat_heat_setpointNP;
-    INumber Thermostat_heat_setpointN[1];
-    INumberVectorProperty Thermostat_cool_setpointNP;
-    INumber Thermostat_cool_setpointN[1];
-    INumberVectorProperty Thermostat_humidity_setpointNP;
-    INumber Thermostat_humidity_setpointN[1];
+        // Thermostat tab controls
+        //------------------------
+        bool thermostat_controls_enabled = false;
 
 
-    ISwitchVectorProperty Thermostat_heat_relaySP;
-    ISwitch Thermostat_heat_relayS[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Thermostat_cool_relaySP;
-    ISwitch Thermostat_cool_relayS[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Thermostat_humidity_relaySP;
-    ISwitch Thermostat_humidity_relayS[SWITCH_TOGGLE_COUNT];
+        enum
+        {
+            THERMOSTAT_TEMERATURE,
+            THERMOSTAT_HUMIDITY,
+            THERMOSTAT_COUNT
+        };
+        ITextVectorProperty Thermostat_StatusTP;
+        IText Thermostat_StatusT[THERMOSTAT_COUNT] {};
 
-    enum {
-        THERMOSTAT_HEAT_RELAY,
-        THERMOSTAT_COOL_RELAY,
-        THERMOSTAT_HUMIDITY_RELAY,
-        THERMOSTAT_RELAY_COUNT
-    };
-    int thermostat_relays[THERMOSTAT_RELAY_COUNT] {};
+        enum
+        {
+            THERMOSTAT_HEAT_SETPOINT,
+            THERMOSTAT_COOL_SETPOINT,
+            THERMOSTAT_HUMIDITY_SETPOINT,
+            THERMOSTAT_SETPOINT_COUNT
+        };
 
-    // Power tab controls
-    //-------------------
-    bool power_tab_enabled = false;
+        INumberVectorProperty Thermostat_heat_setpointNP;
+        INumber Thermostat_heat_setpointN[1];
+        INumberVectorProperty Thermostat_cool_setpointNP;
+        INumber Thermostat_cool_setpointN[1];
+        INumberVectorProperty Thermostat_humidity_setpointNP;
+        INumber Thermostat_humidity_setpointN[1];
 
-    enum {
-        POWER_DEVICE1,
-        POWER_DEVICE2,
-        POWER_DEVICE3,
-        POWER_DEVICE4,
-        POWER_DEVICE5,
-        POWER_DEVICE6,
-        POWER_DEVICE_COUNT
-    };
 
-    int power_device_relays[POWER_DEVICE_COUNT] {};
-    char POWER_DEVICE1_NAME[RB_MAX_LEN];
-    char POWER_DEVICE2_NAME[RB_MAX_LEN];
-    char POWER_DEVICE3_NAME[RB_MAX_LEN];
-    char POWER_DEVICE4_NAME[RB_MAX_LEN];
-    char POWER_DEVICE5_NAME[RB_MAX_LEN];
-    char POWER_DEVICE6_NAME[RB_MAX_LEN];
+        ISwitchVectorProperty Thermostat_heat_relaySP;
+        ISwitch Thermostat_heat_relayS[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Thermostat_cool_relaySP;
+        ISwitch Thermostat_cool_relayS[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Thermostat_humidity_relaySP;
+        ISwitch Thermostat_humidity_relayS[SWITCH_TOGGLE_COUNT];
 
-    enum {
-        RELAY_1,
-        RELAY_2,
-        RELAY_3,
-        RELAY_4,
-        RELAY_5,
-        RELAY_6,
-        RELAY_7,
-        RELAY_8,
-        RELAY_9,
-        RELAY_10,
-        RELAY_11,
-        RELAY_12,
-        RELAY_13,
-        RELAY_14,
-        RELAY_15,
-        RELAY_16,
-        RELAY_17,
-        RELAY_18,
-        RELAY_COUNT
-    };
-    ISwitchVectorProperty Power_Device1SP;
-    ISwitch Power_Device1S[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Power_Device2SP;
-    ISwitch Power_Device2S[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Power_Device3SP;
-    ISwitch Power_Device3S[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Power_Device4SP;
-    ISwitch Power_Device4S[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Power_Device5SP;
-    ISwitch Power_Device5S[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty Power_Device6SP;
-    ISwitch Power_Device6S[SWITCH_TOGGLE_COUNT];
-    ITextVectorProperty Power_Device_Name1TP;
-    IText Power_Device_Name1T[1] {};
-    ITextVectorProperty Power_Device_Name2TP;
-    IText Power_Device_Name2T[1] {};
-    ITextVectorProperty Power_Device_Name3TP;
-    IText Power_Device_Name3T[1] {};
-    ITextVectorProperty Power_Device_Name4TP;
-    IText Power_Device_Name4T[1] {};
-    ITextVectorProperty Power_Device_Name5TP;
-    IText Power_Device_Name5T[1] {};
-    ITextVectorProperty Power_Device_Name6TP;
-    IText Power_Device_Name6T[1] {};
+        enum
+        {
+            THERMOSTAT_HEAT_RELAY,
+            THERMOSTAT_COOL_RELAY,
+            THERMOSTAT_HUMIDITY_RELAY,
+            THERMOSTAT_RELAY_COUNT
+        };
+        int thermostat_relays[THERMOSTAT_RELAY_COUNT] {};
 
-    // Lights tab controls
-    //--------------------
-    bool lights_tab_enabled = false;
+        // Power tab controls
+        //-------------------
+        bool power_tab_enabled = false;
 
-    enum {
-        LIGHT_WRW_RELAY,
-        LIGHT_WRR_RELAY,
-        LIGHT_ORW_RELAY,
-        LIGHT_ORR_RELAY,
-        LIGHT_OUTSIDE_RELAY,
-        LIGHT_COUNT
-    };
+        enum
+        {
+            POWER_DEVICE1,
+            POWER_DEVICE2,
+            POWER_DEVICE3,
+            POWER_DEVICE4,
+            POWER_DEVICE5,
+            POWER_DEVICE6,
+            POWER_DEVICE_COUNT
+        };
 
-    int light_relays[LIGHT_COUNT] {};
+        int power_device_relays[POWER_DEVICE_COUNT] {};
+        char POWER_DEVICE1_NAME[RB_MAX_LEN];
+        char POWER_DEVICE2_NAME[RB_MAX_LEN];
+        char POWER_DEVICE3_NAME[RB_MAX_LEN];
+        char POWER_DEVICE4_NAME[RB_MAX_LEN];
+        char POWER_DEVICE5_NAME[RB_MAX_LEN];
+        char POWER_DEVICE6_NAME[RB_MAX_LEN];
 
-    ISwitchVectorProperty LIGHT_WRWSP;
-    ISwitch LIGHT_WRWS[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty LIGHT_WRRSP;
-    ISwitch LIGHT_WRRS[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty LIGHT_ORWSP;
-    ISwitch LIGHT_ORWS[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty LIGHT_ORRSP;
-    ISwitch LIGHT_ORRS[SWITCH_TOGGLE_COUNT];
-    ISwitchVectorProperty LIGHT_OUTSIDESP;
-    ISwitch LIGHT_OUTSIDES[SWITCH_TOGGLE_COUNT];
+        enum
+        {
+            RELAY_1,
+            RELAY_2,
+            RELAY_3,
+            RELAY_4,
+            RELAY_5,
+            RELAY_6,
+            RELAY_7,
+            RELAY_8,
+            RELAY_9,
+            RELAY_10,
+            RELAY_11,
+            RELAY_12,
+            RELAY_13,
+            RELAY_14,
+            RELAY_15,
+            RELAY_16,
+            RELAY_17,
+            RELAY_18,
+            RELAY_COUNT
+        };
+        ISwitchVectorProperty Power_Device1SP;
+        ISwitch Power_Device1S[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Power_Device2SP;
+        ISwitch Power_Device2S[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Power_Device3SP;
+        ISwitch Power_Device3S[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Power_Device4SP;
+        ISwitch Power_Device4S[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Power_Device5SP;
+        ISwitch Power_Device5S[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty Power_Device6SP;
+        ISwitch Power_Device6S[SWITCH_TOGGLE_COUNT];
+        ITextVectorProperty Power_Device_Name1TP;
+        IText Power_Device_Name1T[1] {};
+        ITextVectorProperty Power_Device_Name2TP;
+        IText Power_Device_Name2T[1] {};
+        ITextVectorProperty Power_Device_Name3TP;
+        IText Power_Device_Name3T[1] {};
+        ITextVectorProperty Power_Device_Name4TP;
+        IText Power_Device_Name4T[1] {};
+        ITextVectorProperty Power_Device_Name5TP;
+        IText Power_Device_Name5T[1] {};
+        ITextVectorProperty Power_Device_Name6TP;
+        IText Power_Device_Name6T[1] {};
 
-    // Weather tab controls
-    //---------------------
-    bool weather_tab_enabled = false;
-    int wind_speed_threshold = 0;
-    int diff_temp_threshold = 0;
+        // Lights tab controls
+        //--------------------
+        bool lights_tab_enabled = false;
 
-    enum {
-        WEATHER_TEMPERATURE,
-        WEATHER_PRESSURE,
-        WEATHER_HUMIDITY,
-        WEATHER_WIND,
-        WEATHER_RAIN,
-        WEATHER_DIFF_SKY_TEMP,
-        WEATHER_CLOUD,
-        WEATHER_SKY,
-        WEATHER_SKY_TEMP,
-        WEATHER_MEASUREMENTS_COUNT
-    };
+        enum
+        {
+            LIGHT_WRW_RELAY,
+            LIGHT_WRR_RELAY,
+            LIGHT_ORW_RELAY,
+            LIGHT_ORR_RELAY,
+            LIGHT_OUTSIDE_RELAY,
+            LIGHT_COUNT
+        };
 
-    int weather_enabled[WEATHER_MEASUREMENTS_COUNT] {};
+        int light_relays[LIGHT_COUNT] {};
 
-    // Measurements before WEATHER_CLOUD feed the safety status, the rest are display only
-    static constexpr int WEATHER_SAFETY_COUNT = WEATHER_CLOUD;
-    // A sensor that returned a bad reading is read again after this long
-    static constexpr uint32_t WEATHER_REPOLL_MS = 10000;
-    // Written to a failed sensor's parameter to force Alert, as NaN passes every limit check
-    static constexpr double WEATHER_INVALID_VALUE = -9999;
+        ISwitchVectorProperty LIGHT_WRWSP;
+        ISwitch LIGHT_WRWS[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty LIGHT_WRRSP;
+        ISwitch LIGHT_WRRS[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty LIGHT_ORWSP;
+        ISwitch LIGHT_ORWS[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty LIGHT_ORRSP;
+        ISwitch LIGHT_ORRS[SWITCH_TOGGLE_COUNT];
+        ISwitchVectorProperty LIGHT_OUTSIDESP;
+        ISwitch LIGHT_OUTSIDES[SWITCH_TOGGLE_COUNT];
 
-    // First bad reading seen, 10 second re-poll pending
-    bool weather_suspect[WEATHER_SAFETY_COUNT] {};
-    // Two consecutive bad readings, parameter held out of range until a valid reading
-    bool weather_failed[WEATHER_SAFETY_COUNT] {};
-    INDI::Timer WeatherRepollTimers[WEATHER_SAFETY_COUNT];
+        // Weather tab controls
+        //---------------------
+        bool weather_tab_enabled = false;
+        int wind_speed_threshold = 0;
+        int diff_temp_threshold = 0;
 
-    const char *weatherCommand(int measurement);
-    bool weatherSensorNamed(const char *name_command);
-    bool weatherSensorConfigured(int measurement);
-    const char *weatherParameterName(int measurement);
-    bool readWeatherMeasurement(int measurement, double &value, char *response);
-    void handleGoodWeatherReading(int measurement, double value);
-    void handleBadWeatherReading(int measurement);
-    void WeatherRepollHit(int measurement);
-    void resetWeatherFaults();
+        enum
+        {
+            WEATHER_TEMPERATURE,
+            WEATHER_PRESSURE,
+            WEATHER_HUMIDITY,
+            WEATHER_WIND,
+            WEATHER_RAIN,
+            WEATHER_DIFF_SKY_TEMP,
+            WEATHER_CLOUD,
+            WEATHER_SKY,
+            WEATHER_SKY_TEMP,
+            WEATHER_MEASUREMENTS_COUNT
+        };
 
-    ITextVectorProperty Weather_CloudTP;
-    IText Weather_CloudT[1] {};
-    ITextVectorProperty Weather_SkyTP;
-    IText Weather_SkyT[1] {};
-    ITextVectorProperty Weather_Sky_TempTP;
-    IText Weather_Sky_TempT[1] {};
+        int weather_enabled[WEATHER_MEASUREMENTS_COUNT] {};
 
-    // Manual tab controls
-    //--------------------
-    enum {
-        SAFETY_INTERLOCK_OVERRIDE,
-        ROOF_HIGH_POWER,
-        WATCHDOG_RESET,
-        MANUAL_CONTROLS_COUNT
-    };
+        // Measurements before WEATHER_CLOUD feed the safety status, the rest are display only
+        static constexpr int WEATHER_SAFETY_COUNT = WEATHER_CLOUD;
+        // A sensor that returned a bad reading is read again after this long
+        static constexpr uint32_t WEATHER_REPOLL_MS = 10000;
+        // Written to a failed sensor's parameter to force Alert, as NaN passes every limit check
+        static constexpr double WEATHER_INVALID_VALUE = -9999;
 
-    ITextVectorProperty Manual_WarningTP;
-    IText Manual_WarningT[2] {};
-    ISwitchVectorProperty Safety_Interlock_OverrideSP;
-    ISwitch Safety_Interlock_OverrideS[1];
-    ISwitchVectorProperty Roof_High_PowerSP;
-    ISwitch Roof_High_PowerS[1];
-    ISwitchVectorProperty Watchdog_ResetSP;
-    ISwitch Watchdog_ResetS[1];
+        // First bad reading seen, 10 second re-poll pending
+        bool weather_suspect[WEATHER_SAFETY_COUNT] {};
+        // Two consecutive bad readings, parameter held out of range until a valid reading
+        bool weather_failed[WEATHER_SAFETY_COUNT] {};
+        INDI::Timer WeatherRepollTimers[WEATHER_SAFETY_COUNT];
 
-    // Debug only
-    // ITextVectorProperty Arbitary_CommandTP;
-    // IText Arbitary_CommandT[1];
-    // Debug only end
+        const char *weatherCommand(int measurement);
+        bool weatherSensorNamed(const char *name_command);
+        bool weatherSensorConfigured(int measurement);
+        const char *weatherParameterName(int measurement);
+        bool readWeatherMeasurement(int measurement, double &value, char *response);
+        void handleGoodWeatherReading(int measurement, double value);
+        void handleBadWeatherReading(int measurement);
+        void WeatherRepollHit(int measurement);
+        void resetWeatherFaults();
+
+        ITextVectorProperty Weather_CloudTP;
+        IText Weather_CloudT[1] {};
+        ITextVectorProperty Weather_SkyTP;
+        IText Weather_SkyT[1] {};
+        ITextVectorProperty Weather_Sky_TempTP;
+        IText Weather_Sky_TempT[1] {};
+
+        // Manual tab controls
+        //--------------------
+        enum
+        {
+            SAFETY_INTERLOCK_OVERRIDE,
+            ROOF_HIGH_POWER,
+            WATCHDOG_RESET,
+            MANUAL_CONTROLS_COUNT
+        };
+
+        ITextVectorProperty Manual_WarningTP;
+        IText Manual_WarningT[2] {};
+        ISwitchVectorProperty Safety_Interlock_OverrideSP;
+        ISwitch Safety_Interlock_OverrideS[1];
+        ISwitchVectorProperty Roof_High_PowerSP;
+        ISwitch Roof_High_PowerS[1];
+        ISwitchVectorProperty Watchdog_ResetSP;
+        ISwitch Watchdog_ResetS[1];
+
+        // Debug only
+        // ITextVectorProperty Arbitary_CommandTP;
+        // IText Arbitary_CommandT[1];
+        // Debug only end
 };
 

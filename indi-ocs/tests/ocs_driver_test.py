@@ -4,18 +4,19 @@
 """Run one indi_ocs driver test against the mock OCS controller.
 
 Usage: ocs_driver_test.py <path/to/indi_ocs> <test>"""
+import re
 import sys
 import time
 
 # ctest runs this from the source tree, keep it free of __pycache__
 sys.dont_write_bytecode = True
 
-from ocs_mock import MockOCS, Rig, sleep_until, wait_for  # noqa: E402
+from ocs_mock import MockOCS, Rig, SerialMockOCS, sleep_until, wait_for  # noqa: E402
 
 
 class Session:
-    def __init__(self, driver, **replies):
-        self.mock = MockOCS(**replies)
+    def __init__(self, driver, mock_class=MockOCS, **replies):
+        self.mock = mock_class(**replies)
         self.rig = Rig(driver, self.mock)
 
     def __enter__(self):
@@ -196,6 +197,103 @@ def test_comms_lost(driver):
         since = time.monotonic()
         time.sleep(4)
         check(len(mock.commands(since)) >= 3, "normal polling resumes when OCS replies again")
+
+
+def park_alerts(transcript):
+    return re.findall(r"<setSwitchVector[^>]*name=.DOME_PARK.[^>]*state=.Alert", transcript)
+
+
+def test_slow_replies(driver):
+    # OCS answers the command after :RC# or :RO# only once the 1.5 s roof interlock delay is over,
+    # and :DR# takes up to 0.5 s. Both are longer than the 1 s TCP and 0.1 s serial reply timeouts.
+    with Session(driver) as (mock, rig):
+        rig.connect()
+        rig.listen()
+        mock.stalls = {":RC#": 1.5, ":RO#": 1.5, ":DR#": 0.5}
+        rig.set("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK=On;SHUTTER_OPEN_ON_UNPARK=On")
+        wait_for(lambda: rig.get("DOME_SHUTTER_PARK_POLICY.SHUTTER_OPEN_ON_UNPARK") == "On", 5, "shutter park policy")
+        since = time.monotonic()
+        rig.set("DOME_PARK.PARK=On")
+        wait_for(lambda: ":DP#" in mock.commands(since), 5, "park command")
+        time.sleep(2)
+        sent = mock.commands(since)
+        check(sent.index(":RC#") < sent.index(":DP#"), "parking closes the roof first")
+        check("Timeout/Error on response" not in rig.transcript(), "the park reply after the roof delay is read")
+        check(not park_alerts(rig.transcript()), "park is not reported as failed")
+
+        mock.replies[":DU#"] = "P#"
+        wait_for(lambda: rig.get("DOME_PARK.PARK") == "On", 5, "dome parked")
+        since = time.monotonic()
+        rig.set("DOME_PARK.UNPARK=On")
+        wait_for(lambda: ":DR#" in mock.commands(since), 5, "unpark command")
+        mock.replies[":DU#"] = "I#"
+        time.sleep(3)
+        sent = mock.commands(since)
+        check(":RO#" in sent, "unparking opens the roof")
+        check("Timeout/Error on response" not in rig.transcript(), "the slow :DR# reply is read")
+        check(not park_alerts(rig.transcript()), "unpark is not reported as failed")
+
+
+def test_serial_queued_command(driver):
+    # Park sends :RC# without waiting for a reply and then :DP# at once. Before :DP# the
+    # driver clears the port, which must not throw away a :RC# that is not yet sent.
+    with Session(driver, mock_class=SerialMockOCS) as (mock, rig):
+        rig.connect()
+        rig.set("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK=On")
+        wait_for(lambda: rig.get("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK") == "On", 5, "shutter park policy")
+        for attempt in range(5):
+            mock.reading.clear()
+            time.sleep(0.2)
+            since = time.monotonic()
+            rig.set("DOME_PARK.PARK=On")
+            time.sleep(0.5)
+            mock.reading.set()
+            wait_for(lambda: ":DP#" in mock.commands(since), 5, "park command")
+            check(":RC#" in mock.commands(since), f"park {attempt + 1}: the roof close command reaches OCS")
+            mock.replies[":DU#"] = "P#"
+            wait_for(lambda: rig.values("DOME_PARK.*").get("DOME_PARK.PARK") == "On" and
+                     rig.get("DOME_PARK._STATE") == "Ok", 5, "dome parked")
+            since = time.monotonic()
+            rig.set("DOME_PARK.UNPARK=On")
+            wait_for(lambda: ":DR#" in mock.commands(since), 5, "unpark command")
+            mock.replies[":DU#"] = "I#"
+            wait_for(lambda: rig.get("DOME_PARK.UNPARK") == "On" and rig.get("DOME_PARK._STATE") == "Ok", 5,
+                     "dome unparked")
+
+
+def shutter(rig):
+    values = rig.values("DOME_SHUTTER.*")
+    on = [name for name in ("SHUTTER_OPEN", "SHUTTER_CLOSE") if values.get(f"DOME_SHUTTER.{name}") == "On"]
+    return rig.get("DOME_SHUTTER._STATE"), on
+
+
+def test_shutter_direction(driver):
+    # Clients such as KStars take the direction of a Busy shutter from which switch is on
+    with Session(driver, **{":RS#": "i,OPEN#"}) as (mock, rig):
+        rig.connect()
+        wait_for(lambda: shutter(rig) == ("Ok", ["SHUTTER_OPEN"]), 5, "roof open")
+        rig.set("DOME_SHUTTER_PARK_POLICY.SHUTTER_CLOSE_ON_PARK=On;SHUTTER_OPEN_ON_UNPARK=On")
+        wait_for(lambda: rig.get("DOME_SHUTTER_PARK_POLICY.SHUTTER_OPEN_ON_UNPARK") == "On", 5, "shutter park policy")
+        rig.set("DOME_PARK.PARK=On")
+        mock.replies[":RS#"] = "c,OPEN#"
+        time.sleep(2.5)
+        check(shutter(rig) == ("Busy", ["SHUTTER_CLOSE"]), f"closing on park shows as closing, got {shutter(rig)}")
+        mock.replies[":RS#"] = "i,CLOSED#"
+        mock.replies[":DU#"] = "P#"
+        wait_for(lambda: shutter(rig) == ("Ok", ["SHUTTER_CLOSE"]), 5, "roof closed")
+        wait_for(lambda: rig.get("DOME_PARK._STATE") == "Ok", 5, "dome parked")
+
+        rig.set("DOME_PARK.UNPARK=On")
+        mock.replies[":RS#"] = "o,CLOSED#"
+        mock.replies[":DU#"] = "I#"
+        time.sleep(2.5)
+        check(shutter(rig) == ("Busy", ["SHUTTER_OPEN"]), f"opening on unpark shows as opening, got {shutter(rig)}")
+        mock.replies[":RS#"] = "i,OPEN#"
+        wait_for(lambda: shutter(rig) == ("Ok", ["SHUTTER_OPEN"]), 5, "roof open again")
+
+        mock.replies[":RS#"] = "c,No Error#"
+        time.sleep(2)
+        check(shutter(rig) == ("Busy", ["SHUTTER_CLOSE"]), f"a close started by OCS shows as closing, got {shutter(rig)}")
 
 
 TESTS = {name[len("test_"):]: test for name, test in globals().items() if name.startswith("test_")}

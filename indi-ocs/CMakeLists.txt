@@ -6,7 +6,7 @@ LIST(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake_modules/")
 include(GNUInstallDirs)
 
 set(INDI_OCS_VERSION_MAJOR 1)
-set(INDI_OCS_VERSION_MINOR 7)
+set(INDI_OCS_VERSION_MINOR 8)
 
 find_package(INDI REQUIRED)
 find_package(Nova REQUIRED)
@@ -47,7 +47,7 @@ if(INDI_BUILD_UNITTESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         endif()
     endforeach()
 
-    foreach(test connection roof dome_only relays weather_rule weather_connect comms_brief_silence comms_lost)
+    foreach(test connection roof dome_only relays weather_rule weather_connect comms_brief_silence comms_lost slow_replies serial_queued_command shutter_direction)
         add_test(NAME ocs_${test}
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ocs_driver_test.py $<TARGET_FILE:indi_ocs> ${test})
         set_tests_properties(ocs_${test} PROPERTIES TIMEOUT 120)
