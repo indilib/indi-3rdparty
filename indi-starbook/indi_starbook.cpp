@@ -197,6 +197,23 @@ void StarbookDriver::setStarbookState(const starbook::StarbookState &state)
 
 void StarbookDriver::setTrackState(const starbook::StatusResponse &res)
 {
+    if (TrackState == SCOPE_PARKING)
+    {
+        // The Starbook doesn't report that it is home. After a restart (INIT) it doesn't know where it points.
+        const bool ready = res.state != starbook::INIT && res.state != starbook::USER && res.state != starbook::UNKNOWN;
+        if (!ready || res.executing_goto)
+            park_monitor.reset();
+        else if (park_monitor.hasStopped(res.equ.ra / 15, res.equ.dec))
+            SetParked(true);
+        return;
+    }
+
+    if (isParked())
+    {
+        TrackState = SCOPE_PARKED;
+        return;
+    }
+
     switch (res.state)
     {
         case starbook::INIT:
@@ -246,11 +263,18 @@ bool StarbookDriver::Park()
 {
     starbook::ResponseCode rc = cmd_interface->Home();
     LogResponse("Parking", rc);
-    return rc == starbook::OK;
+    if (rc != starbook::OK)
+        return false;
+
+    // setTrackState() reports the mount as parked once it has come to a stop.
+    TrackState = SCOPE_PARKING;
+    park_monitor.reset();
+    return true;
 }
 
 bool StarbookDriver::UnPark()
 {
+    SetParked(false);
     return true;
 }
 
