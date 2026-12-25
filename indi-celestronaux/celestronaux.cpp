@@ -971,6 +971,16 @@ bool CelestronAUX::ISNewNumber(const char *dev, const char *name, double values[
             return true;
         }
 
+        // A goto must not override a park in progress. The park carries on.
+        if (TrackState == SCOPE_PARKING && (HorizontalCoordsNP.isNameMatch(name) || EncoderNP.isNameMatch(name)))
+        {
+            LOG_WARN("Mount is parking. Abort parking before issuing any motion/sync commands.");
+            auto &coords = EncoderNP.isNameMatch(name) ? EncoderNP : HorizontalCoordsNP;
+            coords.setState(IPS_ALERT);
+            coords.apply();
+            return true;
+        }
+
         // Horizontal Coords
         if (HorizontalCoordsNP.isNameMatch(name))
         {
@@ -1194,6 +1204,13 @@ bool CelestronAUX::ISNewSwitch(const char *dev, const char *name, ISState *state
         // Homing/Leveling
         if (HomeSP.isNameMatch(name))
         {
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_ERROR("Cannot home while parking.");
+                HomeSP.apply();
+                return true;
+            }
+
             HomeSP.update(states, names, n);
             bool rc = false;
             switch (HomeSP.findOnSwitchIndex())

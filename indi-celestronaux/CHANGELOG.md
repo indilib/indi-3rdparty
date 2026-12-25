@@ -1,5 +1,8 @@
 # Changelog - indi-celestronaux System Tests
 
+## [2026-12-25] - Version 1.11 - No other motion while parking
+- Horizontal coordinates, encoder steps and homing are refused while the mount is parking: they replaced the park without telling the client
+
 ## [2026-12-25] - Version 1.10 - No guiding while parking
 - Guide pulses are refused while the mount is parking: a pulse could stop an axis short of the park position, and the stopped mount was reported as parked
 
