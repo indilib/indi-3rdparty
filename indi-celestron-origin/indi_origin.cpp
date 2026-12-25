@@ -60,11 +60,11 @@ std::unique_ptr<OriginBackendSimple> backend(new OriginBackendSimple());
 
 OriginTelescope::OriginTelescope()
 {
-    setVersion(1, 0);
-    
+    setVersion(1, 1);
+
     SetTelescopeCapability(
-        TELESCOPE_CAN_GOTO | 
-        TELESCOPE_CAN_SYNC | 
+        TELESCOPE_CAN_GOTO |
+        TELESCOPE_CAN_SYNC |
         TELESCOPE_CAN_ABORT |
         TELESCOPE_CAN_CONTROL_TRACK |
         TELESCOPE_CAN_PARK |
@@ -197,14 +197,14 @@ bool OriginTelescope::Connect()
     // Check if we have a telescope address
     if (AddressT[0].text == nullptr || strlen(AddressT[0].text) == 0)
     {
-      qDebug() << ("No telescope address found. Discovery may still be in progress.");
-      return false;
+        qDebug() << ("No telescope address found. Discovery may still be in progress.");
+        return false;
     }
-    
+
     // Get connection settings
     QString host = QString::fromUtf8(AddressT[0].text);
     int port = atoi(AddressT[1].text);
-    
+
     qDebug() << "Connecting to " << host.toUtf8().constData() << ":" << port;
 
     if (!backend->connectToTelescope(host, port))
@@ -212,15 +212,17 @@ bool OriginTelescope::Connect()
         qDebug() << ("Failed to connect to Origin Telescope");
         return false;
     }
-    
+
     backend->setConnected(true);
     m_connected = true;
-    
+
     // Set up status callback
-    backend->setStatusCallback([this]() {
+    backend->setStatusCallback([this]()
+    {
         // Status updated - will be read in ReadScopeStatus()
+        m_mountStatusReceived = true;
     });
-    
+
     qDebug() << ("=== Connect() COMPLETE ===");
 
     return true;
@@ -244,33 +246,52 @@ bool OriginTelescope::ReadScopeStatus()
         qDebug() << "ReadScopeStatus called but not connected";
         return false;
     }
-    
+
     backend->poll();
     auto status = backend->status();
-    
+
     // Mount reports J2000 coordinates
     // INDI expects JNow coordinates (EQUATORIAL_EOD_COORD)
     // Convert: J2000 → JNow
-    
+
     double ra_jnow, dec_jnow;
     j2000ToJNow(status.raPosition, status.decPosition, &ra_jnow, &dec_jnow);
-    
+
     m_currentRA = ra_jnow;
     m_currentDec = dec_jnow;
-    
+
     if (false) qDebug() << "Setting INDI coords: RA=" << m_currentRA << " Dec=" << m_currentDec;
-    
+
     // Update the internal INDI state
     NewRaDec(m_currentRA, m_currentDec);
-    
+
     // CRITICAL: Actually send the coordinates to the INDI client
     // This is what makes the coordinates appear in Ekos
     EqNP.apply();
-    
+
     if (false) qDebug() << "After EqNP.apply() - coordinates sent to client";
-    
+
+    const bool freshStatus = m_mountStatusReceived;
+    m_mountStatusReceived = false;
+
     // Update tracking state
-    if (status.isSlewing)
+    if (TrackState == SCOPE_PARKING)
+    {
+        // The Origin doesn't report that it is parked: wait until it has come to a stop. Only a position that was
+        // received since the last check counts, or a stalled connection would look like a stopped mount.
+        if (freshStatus)
+        {
+            if (status.isSlewing)
+                m_parkMonitor.reset();
+            else if (m_parkMonitor.hasStopped(m_currentRA, m_currentDec))
+                SetParked(true);
+        }
+    }
+    else if (isParked())
+    {
+        TrackState = SCOPE_PARKED;
+    }
+    else if (status.isSlewing)
     {
         TrackState = SCOPE_SLEWING;
         qDebug() << ("State: SLEWING");
@@ -289,7 +310,7 @@ bool OriginTelescope::ReadScopeStatus()
     {
         TrackState = SCOPE_IDLE;
     }
-    
+
     return true;
 }
 
@@ -349,18 +370,28 @@ bool OriginTelescope::Park()
 {
     if (!m_connected)
         return false;
-    
+
     qDebug() << ("Parking telescope");
-    return backend->parkMount();
+    if (!backend->parkMount())
+        return false;
+
+    // ReadScopeStatus() reports the mount as parked once it has come to a stop.
+    TrackState = SCOPE_PARKING;
+    m_parkMonitor.reset();
+    return true;
 }
 
 bool OriginTelescope::UnPark()
 {
     if (!m_connected)
         return false;
-    
+
     qDebug() << ("Unparking telescope");
-    return backend->unparkMount();
+    if (!backend->unparkMount())
+        return false;
+
+    SetParked(false);
+    return true;
 }
 
 bool OriginTelescope::ISNewText(const char *dev, const char *name, char *texts[], char *names[], int n)
