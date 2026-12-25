@@ -260,6 +260,14 @@ INDIStarbookTen::ISNewSwitch(const char *dev, const char *name, ISState *states,
     {
         if (!strcmp(HomeSP.name, name))
         {
+            // The park carries on.
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_ERROR("Cannot home while parking.");
+                IDSetSwitch(&HomeSP, nullptr);
+                return true;
+            }
+
             if (HomeSP.s == IPS_BUSY)
             {
                 LOG_WARN("Find home is already in progress.");

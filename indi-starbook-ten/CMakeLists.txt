@@ -16,7 +16,7 @@ include_directories(${NOVA_INCLUDE_DIR})
 include(CMakeCommon)
 
 set(STARBOOK_TEN_VERSION_MAJOR 0)
-set(STARBOOK_TEN_VERSION_MINOR 1)
+set(STARBOOK_TEN_VERSION_MINOR 2)
 
 set(INDI_DATA_DIR "${CMAKE_INSTALL_PREFIX}/share/indi")
 
