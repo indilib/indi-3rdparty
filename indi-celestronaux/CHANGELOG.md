@@ -1,5 +1,8 @@
 # Changelog - indi-celestronaux System Tests
 
+## [2026-12-25] - Version 1.10 - No guiding while parking
+- Guide pulses are refused while the mount is parking: a pulse could stop an axis short of the park position, and the stopped mount was reported as parked
+
 ## [2026-12-15] - Version 1.9.0 - Mount Model Table and Battery
 - **Full mount model table** taken from CPWI's `celestron_mounts.csv` (CPWI 2.5.10.3), giving model names, GEM/Alt-Az type and battery support
 - **Mount-type warnings**: warns when the configured mount type contradicts the detected model

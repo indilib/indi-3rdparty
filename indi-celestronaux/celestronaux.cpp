@@ -923,6 +923,18 @@ bool CelestronAUX::ISNewNumber(const char *dev, const char *name, double values[
     // Check focuser interface
     if (FI::processNumber(dev, name, values, names, n))
         return true;
+
+    // A pulse takes over the axis, and a mount that stopped while parking counts as parked.
+    if (dev && !strcmp(dev, getDeviceName()) && TrackState == SCOPE_PARKING &&
+            (GuideNSNP.isNameMatch(name) || GuideWENP.isNameMatch(name)))
+    {
+        LOG_WARN("Cannot guide while parking.");
+        auto &guide = GuideNSNP.isNameMatch(name) ? GuideNSNP : GuideWENP;
+        guide.setState(IPS_ALERT);
+        guide.apply();
+        return true;
+    }
+
     // Check guider interface
     if (GI::processNumber(dev, name, values, names, n))
         return true;
