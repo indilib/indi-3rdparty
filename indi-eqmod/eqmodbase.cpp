@@ -1086,7 +1086,8 @@ bool EQMod::ReadScopeStatus()
                 currentDEEncoder = mount->GetDEEncoder();
                 parkRAEncoder    = GetAxis1Park();
                 parkDEEncoder    = GetAxis2Park();
-                if (std::abs(static_cast<int32_t>(parkRAEncoder - currentRAEncoder)) > PARKING_THRESHOLD )
+                if (std::abs(static_cast<int32_t>(parkRAEncoder - currentRAEncoder)) > PARKING_THRESHOLD ||
+                        std::abs(static_cast<int32_t>(parkDEEncoder - currentDEEncoder)) > PARKING_THRESHOLD)
                 {
                     // Start slewing
                     LOGF_INFO("Motors while parking stopped, reparking mount: RA increment = %d, DE increment = %d",
@@ -2006,6 +2007,9 @@ bool EQMod::Park()
 
         try
         {
+            // The end of a guide pulse would stop the axis on its way to the park position.
+            CancelGuidePulses();
+
             // stop motor
             mount->StopRA();
             mount->StopDE();
@@ -3240,6 +3244,28 @@ bool EQMod::Abort()
         gotoparams.completed = true;
 
     return true;
+}
+
+void EQMod::CancelGuidePulses()
+{
+    if (pulseInProgress & 1)
+    {
+        pulseInProgress &= ~1;
+        IERmTimer(GuideTimerNS);
+        GuideComplete(AXIS_DE);
+    }
+    if (pulseInProgress & 2)
+    {
+        pulseInProgress &= ~2;
+        IERmTimer(GuideTimerWE);
+        GuideComplete(AXIS_RA);
+        if (mount->HasPPEC() && restartguidePPEC)
+        {
+            restartguidePPEC = false;
+            LOG_INFO("Turning PPEC on after guiding.");
+            mount->TurnPPEC(true);
+        }
+    }
 }
 
 void EQMod::timedguideNSCallback(void *userpointer)

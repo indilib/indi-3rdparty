@@ -13,7 +13,7 @@ find_package(ZLIB REQUIRED)
 find_package(GSL REQUIRED)
 
 set(EQMOD_VERSION_MAJOR 1)
-set(EQMOD_VERSION_MINOR 6)
+set(EQMOD_VERSION_MINOR 7)
 
 if (CYGWIN)
 add_definitions(-U__STRICT_ANSI__)
@@ -304,6 +304,10 @@ if(INDI_BUILD_UNITTESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/reconnect_no_motion.py
                 $<TARGET_FILE:indi_eqmod_telescope> ${EQMOD_INDISERVER})
     set_tests_properties(eqmod_reconnect_no_motion PROPERTIES TIMEOUT 120)
+    add_test(NAME eqmod_park_guide_pulse
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/park_guide_pulse.py
+                $<TARGET_FILE:indi_eqmod_telescope> ${EQMOD_INDISERVER})
+    set_tests_properties(eqmod_park_guide_pulse PROPERTIES TIMEOUT 240)
 endif()
 
 # JM 2026.04.01 Temporarily disable due to gmock+gtest linker issues
