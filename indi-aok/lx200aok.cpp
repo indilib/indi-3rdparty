@@ -249,8 +249,13 @@ bool LX200Skywalker::ISNewSwitch(const char *dev, const char *name, ISState *sta
         {
             if (LX200Telescope::ISNewSwitch(dev, name, states, names, n))
             {
-                ParkSP.setState(IPS_OK); //INDI::Telescope::SetParked(false) sets IPS_IDLE (!?)
-                ParkSP.apply();
+                // INDI::Telescope::SetParked(false) sets IPS_IDLE (!?). Leave any other state alone: Ok while the
+                // mount is still parking tells domes and roofs that it is safe to close.
+                if (ParkSP.getState() == IPS_IDLE)
+                {
+                    ParkSP.setState(IPS_OK);
+                    ParkSP.apply();
+                }
                 return true;
             }
             else
@@ -264,7 +269,7 @@ bool LX200Skywalker::ISNewSwitch(const char *dev, const char *name, ISState *sta
                 return false;
             ParkOptionSP.reset();
             if ((TrackState != SCOPE_IDLE && TrackState != SCOPE_TRACKING) || MovementNSSP.getState() == IPS_BUSY ||
-                MovementWESP.getState() == IPS_BUSY)
+                    MovementWESP.getState() == IPS_BUSY)
             {
                 LOG_WARN("Mount slewing or already parked...");
                 ParkOptionSP.setState(IPS_ALERT);
