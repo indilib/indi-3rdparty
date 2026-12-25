@@ -157,6 +157,14 @@ bool LX200Skywalker::ISNewSwitch(const char *dev, const char *name, ISState *sta
         // tracking state
         if (TrackStateSP.isNameMatch(name))
         {
+            // As in the base class: changing the tracking must not override a park in progress.
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_WARN("Telescope is parking, abort parking before changing tracking.");
+                TrackStateSP.apply();
+                return false;
+            }
+
             if (TrackStateSP.update( states, names, n) == false)
                 return false;
             int trackState = TrackStateSP.findOnSwitchIndex();
@@ -187,6 +195,13 @@ bool LX200Skywalker::ISNewSwitch(const char *dev, const char *name, ISState *sta
         // tracking mode
         else if (TrackModeSP.isNameMatch(name))
         {
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_WARN("Telescope is parking, abort parking before changing track mode.");
+                TrackModeSP.apply();
+                return false;
+            }
+
             if (TrackModeSP.update(states, names, n) == false)
                 return false;
             int trackMode = TrackModeSP.findOnSwitchIndex();
@@ -218,6 +233,14 @@ bool LX200Skywalker::ISNewSwitch(const char *dev, const char *name, ISState *sta
         // mount state
         if (!strcmp(name, MountStateSP.name))
         {
+            // Unlocking the mount would stop the park on its way.
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_WARN("Telescope is parking, abort parking before locking or unlocking the mount.");
+                IDSetSwitch(&MountStateSP, nullptr);
+                return false;
+            }
+
             if (IUUpdateSwitch(&MountStateSP, states, names, n) < 0)
                 return false;
             int NewMountState = IUFindOnSwitchIndex(&MountStateSP);
