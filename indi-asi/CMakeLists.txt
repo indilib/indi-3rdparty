@@ -186,4 +186,10 @@ if(INDI_BUILD_UNITTESTS)
     enable_testing()
     add_executable(test_asi_cooler_power tests/test_cooler_power.cpp)
     add_test(NAME asi_cooler_power COMMAND test_asi_cooler_power)
+
+    # Built with a fake EAF library instead of ${ASI_LIBRARIES}
+    add_executable(test_asi_focuser_retarget tests/test_focuser_retarget.cpp ${indi_asi_focuser_SRCS})
+    target_link_libraries(test_asi_focuser_retarget ${INDI_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+    add_test(NAME asi_focuser_retarget COMMAND test_asi_focuser_retarget)
+    set_tests_properties(asi_focuser_retarget PROPERTIES DISABLED TRUE)
 endif()
