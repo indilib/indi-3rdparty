@@ -3224,6 +3224,19 @@ bool EQMod::Abort()
         }
     }
 
+    // The end of a guide pulse would start the motor again.
+    try
+    {
+        CancelGuidePulses();
+    }
+    catch (EQModError e)
+    {
+        if (!(e.DefaultHandleException(this)))
+        {
+            LOG_WARN("Abort: error while turning PPEC back on");
+        }
+    }
+
     GuideNSNP.setState(IPS_IDLE);
     GuideNSNP.apply();
     GuideWENP.setState(IPS_IDLE);
