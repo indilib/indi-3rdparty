@@ -172,7 +172,7 @@ def main():
                                   cwd=directory, env=env, stdout=log, stderr=log)
         try:
             client = Client(port)
-            client.wait(lambda: client.prop('CONNECTION') is not None, 15, 'driver')
+            client.wait(lambda: client.prop('SIMULATION') is not None, 15, 'driver')
             client.switch('SIMULATION', 'ENABLE')
             client.wait(lambda: client.prop('SIMULATION')['values'].get('ENABLE') == 'On', 5, 'simulation')
             client.connect()
