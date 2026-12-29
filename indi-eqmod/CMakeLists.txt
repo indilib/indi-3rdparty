@@ -308,6 +308,10 @@ if(INDI_BUILD_UNITTESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/park_guide_pulse.py
                 $<TARGET_FILE:indi_eqmod_telescope> ${EQMOD_INDISERVER})
     set_tests_properties(eqmod_park_guide_pulse PROPERTIES TIMEOUT 240)
+    add_test(NAME eqmod_abort_guide_pulse
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/abort_guide_pulse.py
+                $<TARGET_FILE:indi_eqmod_telescope> ${EQMOD_INDISERVER})
+    set_tests_properties(eqmod_abort_guide_pulse PROPERTIES TIMEOUT 120)
     add_test(NAME eqmod_interrupt_guide_pulse
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/interrupt_guide_pulse.py
                 $<TARGET_FILE:indi_eqmod_telescope> ${EQMOD_INDISERVER})
