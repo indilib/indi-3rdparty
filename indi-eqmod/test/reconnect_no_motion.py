@@ -186,7 +186,9 @@ def main():
                                   cwd=directory, env=env, stdout=log, stderr=log)
         try:
             client = Client(port)
-            client.wait(lambda: client.prop('SIMULATION') is not None, 15, 'driver')
+            client.wait(lambda: client.prop('SIMULATION') and client.prop('DEVICE_AUTO_SEARCH'), 15, 'driver')
+            client.switch('DEVICE_AUTO_SEARCH', 'INDI_DISABLED')
+            client.wait(lambda: client.prop('DEVICE_AUTO_SEARCH')['values'].get('INDI_DISABLED') == 'On', 5, 'no search')
             client.switch('SIMULATION', 'ENABLE')
             client.wait(lambda: client.prop('SIMULATION')['values'].get('ENABLE') == 'On', 5, 'simulation')
             client.connect()
