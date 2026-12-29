@@ -759,6 +759,15 @@ bool EQMod::Disconnect()
     {
         try
         {
+            // The end of a guide pulse would start the motor again at the next connection.
+            CancelGuidePulses();
+        }
+        catch (EQModError &e)
+        {
+            LOGF_WARN("Error when ending a guide pulse -> %s", e.message);
+        }
+        try
+        {
             mount->Disconnect();
         }
         catch (EQModError &e)
@@ -2199,6 +2208,9 @@ IPState EQMod::GuideNorth(uint32_t ms)
     {
         if (ms >= MinPulseTimerN->value)
         {
+            // A new pulse takes the place of the last one: two timers can not be cancelled by one id.
+            if (pulseInProgress & 1)
+                IERmTimer(GuideTimerNS);
             pulseInProgress |= 1;
             GuideTimerNS = IEAddTimer(ms, (IE_TCF *)timedguideNSCallback, this);
             mount->StartDETracking(GetDETrackRate() + rateshift);
@@ -2263,6 +2275,9 @@ IPState EQMod::GuideSouth(uint32_t ms)
     {
         if (ms >= MinPulseTimerN->value)
         {
+            // A new pulse takes the place of the last one: two timers can not be cancelled by one id.
+            if (pulseInProgress & 1)
+                IERmTimer(GuideTimerNS);
             pulseInProgress |= 1;
             GuideTimerNS = IEAddTimer(ms, (IE_TCF *)timedguideNSCallback, this);
             mount->StartDETracking(GetDETrackRate() - rateshift);
@@ -2336,6 +2351,9 @@ IPState EQMod::GuideEast(uint32_t ms)
         }
         if (ms >= MinPulseTimerN->value)
         {
+            // A new pulse takes the place of the last one: two timers can not be cancelled by one id.
+            if (pulseInProgress & 2)
+                IERmTimer(GuideTimerWE);
             pulseInProgress |= 2;
             GuideTimerWE = IEAddTimer(ms, (IE_TCF *)timedguideWECallback, this);
             mount->StartRATracking(GetRATrackRate() - rateshift);
@@ -2419,6 +2437,9 @@ IPState EQMod::GuideWest(uint32_t ms)
         }
         if (ms >= MinPulseTimerN->value)
         {
+            // A new pulse takes the place of the last one: two timers can not be cancelled by one id.
+            if (pulseInProgress & 2)
+                IERmTimer(GuideTimerWE);
             pulseInProgress |= 2;
             GuideTimerWE = IEAddTimer(ms, (IE_TCF *)timedguideWECallback, this);
             mount->StartRATracking(GetRATrackRate() + rateshift);
