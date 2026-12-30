@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project (libomegonprocam)
 
-set (LIBOMEGONPROCAM_VERSION "60.33015")
-set (LIBOMEGONPROCAM_SOVERSION "60")
+set (LIBOMEGONPROCAM_VERSION "62.33562")
+set (LIBOMEGONPROCAM_SOVERSION "62")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
 

@@ -1,3 +1,9 @@
+libtscam (62.33562.20261229) jammy; urgency=medium
+
+  * Upstream release
+
+ -- teleskop <teleskop@teleskop.com>  Wed, 30 Dec 2026 15:57:48 +0800
+
 libtscam (60.33015.20261024) jammy; urgency=medium
 
   * Upstream release

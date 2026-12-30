@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project (libsvbonycam)
 
-set (LIBSVBONYCAM_VERSION "60.33015")
-set (LIBSVBONYCAM_SOVERSION "60")
+set (LIBSVBONYCAM_VERSION "62.33562")
+set (LIBSVBONYCAM_SOVERSION "62")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
 

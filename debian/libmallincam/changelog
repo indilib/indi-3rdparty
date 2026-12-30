@@ -1,3 +1,9 @@
+libmallincam (62.33562.20261229) jammy; urgency=medium
+
+  * Upstream release
+
+ -- procom <procom@procom.com>  Wed, 30 Dec 2026 15:56:39 +0800
+
 libmallincam (60.33015.20261024) jammy; urgency=medium
 
   * Upstream release
