@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project (libogmacam)
 
-set (LIBOGMACAM_VERSION "60.33015")
-set (LIBOGMACAM_SOVERSION "60")
+set (LIBOGMACAM_VERSION "62.33562")
+set (LIBOGMACAM_SOVERSION "62")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
 

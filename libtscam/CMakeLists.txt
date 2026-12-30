@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project (libtscam)
 
-set (LIBTSCAM_VERSION "60.33015")
-set (LIBTSCAM_SOVERSION "60")
+set (LIBTSCAM_VERSION "62.33562")
+set (LIBTSCAM_SOVERSION "62")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
 

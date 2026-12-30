@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project (libtoupcam)
 
-set (LIBTOUPCAM_VERSION "60.33015")
-set (LIBTOUPCAM_SOVERSION "60")
+set (LIBTOUPCAM_VERSION "62.33562")
+set (LIBTOUPCAM_SOVERSION "62")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
 

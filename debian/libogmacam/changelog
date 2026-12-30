@@ -1,3 +1,9 @@
+libogmacam (62.33562.20261229) jammy; urgency=medium
+
+  * Upstream release
+
+ -- ogmavision <ogmavision@ogmavision.com>  Wed, 30 Dec 2026 15:56:24 +0800
+
 libogmacam (60.33015.20261024) jammy; urgency=medium
 
   * Upstream release

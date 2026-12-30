@@ -1,3 +1,9 @@
+libnncam (62.33562.20261229) jammy; urgency=medium
+
+  * Upstream release
+
+ -- nn <nn@nn.com>  Wed, 30 Dec 2026 15:57:34 +0800
+
 libnncam (60.33015.20261024) jammy; urgency=medium
 
   * Upstream release
