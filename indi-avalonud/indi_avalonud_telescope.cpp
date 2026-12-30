@@ -544,6 +544,14 @@ bool AUDTELESCOPE::ISNewSwitch (const char *dev, const char *name, ISState *stat
         // Home
         if (HomeSP.isNameMatch(name))
         {
+            // The park carries on.
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_ERROR("Cannot home while parking.");
+                HomeSP.apply();
+                return true;
+            }
+
             HomeSP.update(states, names, n);
             int index = HomeSP.findOnSwitchIndex();
 

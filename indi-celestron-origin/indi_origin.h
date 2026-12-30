@@ -5,6 +5,7 @@
 #include <memory>
 #include "TelescopeData.hpp"
 #include "OriginBackendSimple.hpp"
+#include "parkmonitor.h"
 
 class OriginTelescope : public INDI::Telescope
 {
@@ -38,6 +39,8 @@ private:
     double m_currentRA {0};
     double m_currentDec {0};
     bool m_connected {false};
+    bool m_mountStatusReceived {false};
+    ParkMonitor m_parkMonitor;
     void onTelescopeDiscovered(const OriginDiscovery::TelescopeInfo& info);
     // Coordinate conversion helpers
     void j2000ToJNow(double ra_j2000, double dec_j2000,

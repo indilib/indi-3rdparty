@@ -812,11 +812,13 @@ void OCS::TimerHit()
     // Get the roof/shutter status
     char roof_status_response[RB_MAX_LEN] = {0};
     int roof_status_error_or_fail = 0;
-    if (hasRoof) {
+    if (hasRoof)
+    {
         roof_status_error_or_fail = getCommandSingleCharErrorOrLongResponse(PortFD, roof_status_response,
-                                                                            OCS_get_roof_status);
+                                    OCS_get_roof_status);
     }
-    if (roof_status_error_or_fail > 1) {
+    if (roof_status_error_or_fail > 1)
+    {
         bool roof_was_in_error = (getShutterState() == SHUTTER_ERROR);
 
         LOGF_DEBUG("roof_was_in_error, %d", roof_was_in_error);
@@ -827,50 +829,69 @@ void OCS::TimerHit()
         const char *roof_motion = split ? split : "";
         split = strtok(NULL, ",");
         const char *roof_detail = split ? split : "";
-        if (strcmp(roof_motion, "o") == 0) {
-            if (getShutterState() != SHUTTER_MOVING) {
-                setShutterState(SHUTTER_MOVING);
-            }
+        if (strcmp(roof_motion, "o") == 0)
+        {
+            setShutterMoving(SHUTTER_OPEN);
             snprintf(roof_message, sizeof(roof_message), "Opening, travel %s", roof_detail);
-        } else if (strcmp(roof_motion, "c") == 0) {
-            if (getShutterState() != SHUTTER_MOVING) {
-                setShutterState(SHUTTER_MOVING);
-            }
+        }
+        else if (strcmp(roof_motion, "c") == 0)
+        {
+            setShutterMoving(SHUTTER_CLOSE);
             snprintf(roof_message, sizeof(roof_message), "Closing, travel %s", roof_detail);
-        } else if (strcmp(roof_motion, "i") == 0) {
-            if (strcmp(roof_detail, "OPEN") == 0) {
-                if (getShutterState() != SHUTTER_OPENED) {
+        }
+        else if (strcmp(roof_motion, "i") == 0)
+        {
+            if (strcmp(roof_detail, "OPEN") == 0)
+            {
+                if (getShutterState() != SHUTTER_OPENED)
+                {
                     setShutterState(SHUTTER_OPENED);
                 }
                 snprintf(roof_message, sizeof(roof_message), "Idle - Open");
-            } else if (strcmp(roof_detail, "CLOSED") == 0) {
-                if (getShutterState() != SHUTTER_CLOSED) {
+            }
+            else if (strcmp(roof_detail, "CLOSED") == 0)
+            {
+                if (getShutterState() != SHUTTER_CLOSED)
+                {
                     setShutterState(SHUTTER_CLOSED);
                 }
                 snprintf(roof_message, sizeof(roof_message), "Idle - Closed");
-            } else if (strcmp(roof_detail, "No Error") == 0) {
+            }
+            else if (strcmp(roof_detail, "No Error") == 0)
+            {
                 // Stopped between the limits, or a fault has been cleared
-                if (getShutterState() == SHUTTER_MOVING || getShutterState() == SHUTTER_ERROR) {
+                if (getShutterState() == SHUTTER_MOVING || getShutterState() == SHUTTER_ERROR)
+                {
                     setShutterState(SHUTTER_UNKNOWN);
                 }
                 snprintf(roof_message, sizeof(roof_message), "Idle - No Error");
-            } else if (strcmp(roof_detail, "Waiting for mount to park") == 0) {
+            }
+            else if (strcmp(roof_detail, "Waiting for mount to park") == 0)
+            {
                 snprintf(roof_message, sizeof(roof_message), "Waiting for mount to park");
-            } else {
+            }
+            else
+            {
                 // Must be an error message
                 snprintf(roof_message, sizeof(roof_message), "Roof/shutter: %s", roof_detail);
-                if (getShutterState() != SHUTTER_ERROR) {
+                if (getShutterState() != SHUTTER_ERROR)
+                {
                     setShutterState(SHUTTER_ERROR);
                 }
             }
         }
 
-        if (strcmp(last_shutter_status, roof_message) != 0) {
-            if (getShutterState() == SHUTTER_ERROR) {
+        if (strcmp(last_shutter_status, roof_message) != 0)
+        {
+            if (getShutterState() == SHUTTER_ERROR)
+            {
                 LOGF_ERROR("Roof/shutter error - %s", roof_message);
-            } else {
+            }
+            else
+            {
                 LOGF_DEBUG("Roof/shutter is %s", roof_message);
-                if (roof_was_in_error) {
+                if (roof_was_in_error)
+                {
                     LOG_INFO("Roof/shutter error cleared");
                 }
             }
@@ -882,15 +903,19 @@ void OCS::TimerHit()
     }
 
     // Dome updates
-    if (hasDome) {
+    if (hasDome)
+    {
         // Get the dome status
         char dome_message[10] = {0};
         char dome_status_response[RB_MAX_LEN] = {0};
         int dome_status_error_or_fail  = getCommandSingleCharErrorOrLongResponse(PortFD, dome_status_response,
-                                                                                 OCS_get_dome_status);
-        if (dome_status_error_or_fail > 1) { //> 1 as an OCS error would be 1 char in response
-            if (strcmp(dome_status_response, "H") == 0) {
-                if (getDomeState() != DOME_IDLE) {
+                                         OCS_get_dome_status);
+        if (dome_status_error_or_fail > 1)   //> 1 as an OCS error would be 1 char in response
+        {
+            if (strcmp(dome_status_response, "H") == 0)
+            {
+                if (getDomeState() != DOME_IDLE)
+                {
                     setDomeState(DOME_IDLE);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_ON);
@@ -898,8 +923,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Home");
-            } else if (strcmp(dome_status_response, "P") == 0) {
-                if (getDomeState() != DOME_PARKED) {
+            }
+            else if (strcmp(dome_status_response, "P") == 0)
+            {
+                if (getDomeState() != DOME_PARKED)
+                {
                     SetParked(true);
                     ParkSP[0].setState(ISS_ON);
                     ParkSP[1].setState(ISS_OFF);
@@ -907,8 +935,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Parked");
-            } else if (strcmp(dome_status_response, "K") == 0) {
-                if (getDomeState() != DOME_PARKING) {
+            }
+            else if (strcmp(dome_status_response, "K") == 0)
+            {
+                if (getDomeState() != DOME_PARKING)
+                {
                     setDomeState(DOME_PARKING);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_OFF);
@@ -916,8 +947,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Parking");
-            } else if (strcmp(dome_status_response, "S") == 0) {
-                if (getDomeState() != DOME_MOVING) {
+            }
+            else if (strcmp(dome_status_response, "S") == 0)
+            {
+                if (getDomeState() != DOME_MOVING)
+                {
                     setDomeState(DOME_MOVING);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_ON);
@@ -925,8 +959,11 @@ void OCS::TimerHit()
                     ParkSP.apply();
                 }
                 sprintf(dome_message, "Slewing");
-            } else if (strcmp(dome_status_response, "I") == 0) {
-                if (getDomeState() != DOME_IDLE) {
+            }
+            else if (strcmp(dome_status_response, "I") == 0)
+            {
+                if (getDomeState() != DOME_IDLE)
+                {
                     setDomeState(DOME_IDLE);
                     ParkSP[0].setState(ISS_OFF);
                     ParkSP[1].setState(ISS_ON);
@@ -937,7 +974,9 @@ void OCS::TimerHit()
             }
             IUSaveText(&DomeStatusT[0], dome_message);
             IDSetText(&DomeStatusTP, nullptr);
-        } else {
+        }
+        else
+        {
             LOGF_WARN("Communication error on get Dome status %s, this update aborted, will try again...", OCS_get_dome_status);
             LOGF_WARN("Received %s", dome_status_response);
         }
@@ -946,12 +985,15 @@ void OCS::TimerHit()
         char dome_position_response[RB_MAX_LEN] = {0};
         double position = conversion_error ;
         int dome_position_error_or_fail = getCommandDoubleResponse(PortFD, &position, dome_position_response,
-                                                                   OCS_get_dome_azimuth);
-        if (dome_position_error_or_fail > 1 && position != conversion_error) {
+                                          OCS_get_dome_azimuth);
+        if (dome_position_error_or_fail > 1 && position != conversion_error)
+        {
             // DomeAbsPosN->value = position;
             DomeAbsPosNP[0].setValue(position);
             DomeAbsPosNP.apply();
-        } else {
+        }
+        else
+        {
             LOGF_WARN("Communication error on get Dome position %s, this update aborted, will try again...", OCS_get_dome_azimuth);
             LOGF_WARN("Received %s", dome_position_response);
         }
@@ -1654,21 +1696,28 @@ bool OCS::Abort()
  * ********************/
 IPState OCS::ControlShutter(ShutterOperation operation)
 {
-    if (operation == SHUTTER_OPEN) {
+    if (operation == SHUTTER_OPEN)
+    {
         // Sending roof/shutter commands clears any OCS roof errors so we need to do the same here
         indi_strlcpy(last_shutter_error, "", RB_MAX_LEN);
         sendOCSCommandBlind(OCS_roof_open);
     }
-    else if (operation == SHUTTER_CLOSE) {
-        if (INDI::Dome::isLocked()) {
+    else if (operation == SHUTTER_CLOSE)
+    {
+        if (INDI::Dome::isLocked())
+        {
             LOG_WARN("Cannot close shutter, Dome is locked by unparked mount");
             return IPS_ALERT;
-        } else {
+        }
+        else
+        {
             // Sending roof/shutter commands clears any OCS roof errors so we need to do the same here
             indi_strlcpy(last_shutter_error, "", RB_MAX_LEN);
             sendOCSCommandBlind(OCS_roof_close);
         }
     }
+    // Park and UnPark call this directly, so the shutter switches still show the last position
+    setShutterMoving(operation);
 
     // We have to delay the polling timer to account for the delays built
     // into the functions feeding into the OCS get roof status function
@@ -1678,6 +1727,20 @@ IPState OCS::ControlShutter(ShutterOperation operation)
     SetTimer(static_cast<uint32_t>(ROOF_TIME_PRE_MOTION * 1000) + 500);
 
     return IPS_BUSY;
+}
+
+/***********************************************************************
+ * Clients take the direction of a moving shutter from the switch that is
+ * on, so set it as well as the Busy state
+ ***********************************************************************/
+void OCS::setShutterMoving(ShutterOperation direction)
+{
+    if (getShutterState() != SHUTTER_MOVING || DomeShutterSP.findOnSwitchIndex() != direction)
+    {
+        DomeShutterSP.reset();
+        DomeShutterSP[direction].setState(ISS_ON);
+        setShutterState(SHUTTER_MOVING);
+    }
 }
 
 /**************
@@ -2211,11 +2274,18 @@ bool OCS::sendOCSCommandBlind(const char *cmd)
     /* Add mutex */
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(PortFD, TCIFLUSH);
-    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK)
+    {
         LOGF_ERROR("CHECK CONNECTION: Error sending command %s", cmd);
         waitingForResponse = false;
         return 0; //Fail if we can't write
         //return error_type;
+    }
+    // OCS waits out the roof interlock delays while it handles these, so the
+    // commands that follow are answered late
+    if (!strcmp(cmd, OCS_roof_open) || !strcmp(cmd, OCS_roof_close) || !strcmp(cmd, OCS_roof_stop))
+    {
+        slow_replies_until = steadyMilliseconds() + slowReplyLimitMs();
     }
     return 1;
 }
@@ -2225,7 +2295,8 @@ bool OCS::sendOCSCommandBlind(const char *cmd)
  * *******************************************************************/
 bool OCS::sendOCSCommand(const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return false;
     }
     blockUntilClear();
@@ -2241,13 +2312,16 @@ bool OCS::sendOCSCommand(const char *cmd)
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(PortFD, TCIFLUSH);
 
-    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(PortFD, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return false;
     }
 
-    error_type = tty_read_expanded(PortFD, response, 1, OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_read_expanded(PortFD, response, 1, timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
 
     tcflush(PortFD, TCIFLUSH);
@@ -2255,7 +2329,8 @@ bool OCS::sendOCSCommand(const char *cmd)
     //waitingForResponse = false;
     clearBlock();
 
-    if (nbytes_read < 1) {
+    if (nbytes_read < 1)
+    {
         LOG_WARN("Timeout/Error on response. Check connection.");
         return false;
     }
@@ -2268,7 +2343,8 @@ bool OCS::sendOCSCommand(const char *cmd)
  * **********************************************************/
 int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2283,17 +2359,21 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
     /* Add mutex */
     std::unique_lock<std::mutex> guard(ocsCommsLock);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
     }
 
-    error_type = tty_read_expanded(fd, data, 1, OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_read_expanded(fd, data, 1, timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         clearBlock();
         return error_type;
     }
@@ -2301,9 +2381,12 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //given this function that should always be true, as should nbytes_read always be 1
+    if (nbytes_read < RB_MAX_LEN)   //given this function that should always be true, as should nbytes_read always be 1
+    {
         data[nbytes_read] = '\0';
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back (which should never happen), last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2320,7 +2403,8 @@ int OCS::getCommandSingleCharResponse(int fd, char *data, const char *cmd)
  * ************************************************/
 int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2336,22 +2420,28 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIFLUSH);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
     }
 
-    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //If within buffer, terminate string with \0 (in case it didn't find the #)
+    if (nbytes_read < RB_MAX_LEN)   //If within buffer, terminate string with \0 (in case it didn't find the #)
+    {
         data[nbytes_read] = '\0'; //Indexed at 0, so this is the byte passed it
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back, last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2360,17 +2450,19 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
     //waitingForResponse = false;
     clearBlock();
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         LOGF_DEBUG("Error %d", error_type);
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return error_type;
     }
 
-    if (sscanf(data, "%lf", value) != 1) {
+    if (sscanf(data, "%lf", value) != 1)
+    {
         LOG_WARN("Invalid response, check connection");
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return RES_ERR_FORMAT; //-1001, so as not to conflict with TTY_RESPONSE;
     }
 
@@ -2382,7 +2474,8 @@ int OCS::getCommandDoubleResponse(int fd, double *value, char *data, const char 
  * **********************************************/
 int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2398,22 +2491,28 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIFLUSH);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
     }
 
-    error_type = tty_read_expanded(fd, data, sizeof(char), OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_read_expanded(fd, data, sizeof(char), timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //If within buffer, terminate string with \0 (in case it didn't find the #)
+    if (nbytes_read < RB_MAX_LEN)   //If within buffer, terminate string with \0 (in case it didn't find the #)
+    {
         data[nbytes_read] = '\0'; //Indexed at 0, so this is the byte passed it
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back, last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2422,16 +2521,18 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
     //waitingForResponse = false;
     clearBlock();
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         LOGF_DEBUG("Error %d", error_type);
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return error_type;
     }
-    if (sscanf(data, "%i", value) != 1) {
+    if (sscanf(data, "%i", value) != 1)
+    {
         LOG_WARN("Invalid response, check connection");
         LOG_DEBUG("Flushing connection");
-        tcflush(fd, TCIOFLUSH);
+        tcflush(fd, TCIFLUSH);
         return RES_ERR_FORMAT; //-1001, so as not to conflict with TTY_RESPONSE;
     }
 
@@ -2443,7 +2544,8 @@ int OCS::getCommandIntResponse(int fd, int *value, char *data, const char *cmd)
  * *************************************************************************/
 int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char *cmd)
 {
-    if (!commsAvailable()) {
+    if (!commsAvailable())
+    {
         return TTY_TIME_OUT;
     }
     blockUntilClear();
@@ -2459,22 +2561,28 @@ int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char 
     std::unique_lock<std::mutex> guard(ocsCommsLock);
     tcflush(fd, TCIFLUSH);
 
-    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK) {
+    if ((error_type = tty_write_string(fd, cmd, &nbytes_write)) != TTY_OK)
+    {
         noteReply(false);
         clearBlock();
         return error_type;
     }
 
-    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', OCSTimeoutSeconds, OCSTimeoutMicroSeconds, &nbytes_read);
+    long timeout_s, timeout_us;
+    replyTimeout(cmd, timeout_s, timeout_us);
+    error_type = tty_nread_section_expanded(fd, data, RB_MAX_LEN, '#', timeout_s, timeout_us, &nbytes_read);
     noteReply(nbytes_read > 0);
     tcflush(fd, TCIFLUSH);
 
     term = strchr(data, '#');
     if (term)
         *term = '\0';
-    if (nbytes_read < RB_MAX_LEN) { //If within buffer, terminate string with \0 (in case it didn't find the #)
+    if (nbytes_read < RB_MAX_LEN)   //If within buffer, terminate string with \0 (in case it didn't find the #)
+    {
         data[nbytes_read] = '\0'; //Indexed at 0, so this is the byte passed it
-    } else {
+    }
+    else
+    {
         LOG_DEBUG("got RB_MAX_LEN bytes back, last byte set to null and possible overflow");
         data[RB_MAX_LEN - 1] = '\0';
     }
@@ -2483,7 +2591,8 @@ int OCS::getCommandSingleCharErrorOrLongResponse(int fd, char *data, const char 
     //waitingForResponse = false;
     clearBlock();
 
-    if (error_type != TTY_OK) {
+    if (error_type != TTY_OK)
+    {
         LOGF_DEBUG("Error %d", error_type);
         return error_type;
     }
@@ -2520,15 +2629,17 @@ int OCS::getCommandIntFromCharResponse(int fd, char *data, int *response, const 
  * ********************/
 int OCS::flushIO(int fd)
 {
-    tcflush(fd, TCIOFLUSH);
+    tcflush(fd, TCIFLUSH);
     int error_type = 0;
     int nbytes_read = 0;
     std::unique_lock<std::mutex> guard(ocsCommsLock);
-    tcflush(fd, TCIOFLUSH);
-    do {
+    tcflush(fd, TCIFLUSH);
+    do
+    {
         char discard_data[RB_MAX_LEN] = {0};
         error_type = tty_nread_section_expanded(fd, discard_data, RB_MAX_LEN, '#', 0, 1000, &nbytes_read);
-        if (error_type >= 0) {
+        if (error_type >= 0)
+        {
             LOGF_DEBUG("flushIO: Information in buffer: Bytes: %u, string: %s", nbytes_read, discard_data);
         }
         //LOGF_DEBUG("flushIO: error_type = %i", error_type);
@@ -2608,6 +2719,29 @@ void OCS::noteReply(bool replied)
 int64_t OCS::commsSilenceLimitMs()
 {
     return static_cast<int64_t>((ROOF_TIME_PRE_MOTION + ROOF_TIME_POST_MOTION) * 1000) + COMMS_SILENCE_MARGIN_MS;
+}
+
+/*****************************************************************
+ * After :RO#, :RC# or :RH# OCS waits out the roof interlock delays
+ * before it answers the next command, and :DR# waits up to 0.5 s for
+ * the dome to start. Allow for both delays then, not only the normal
+ * reply time.
+ *****************************************************************/
+int64_t OCS::slowReplyLimitMs()
+{
+    return static_cast<int64_t>((ROOF_TIME_PRE_MOTION + ROOF_TIME_POST_MOTION) * 1000) + SLOW_REPLY_MARGIN_MS;
+}
+
+void OCS::replyTimeout(const char *cmd, long &seconds, long &microseconds)
+{
+    int64_t timeout = OCSTimeoutSeconds * 1000000 + OCSTimeoutMicroSeconds;
+    if ((!strcmp(cmd, OCS_restore_dome_park) || steadyMilliseconds() < slow_replies_until) &&
+            slowReplyLimitMs() * 1000 > timeout)
+    {
+        timeout = slowReplyLimitMs() * 1000;
+    }
+    seconds = timeout / 1000000;
+    microseconds = timeout % 1000000;
 }
 
 int64_t OCS::steadyMilliseconds()

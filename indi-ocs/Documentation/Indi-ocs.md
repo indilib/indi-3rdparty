@@ -53,6 +53,8 @@ Use either Serial (USB) connection (which in testing of OCS4 hardware showed up 
 
 If OCS stops replying for longer than its roof interlock delays (ROOF\_INTERLOCK\_PRE\_MOVE\_TIME plus ROOF\_INTERLOCK\_POST\_MOVE\_TIME) plus 5 seconds, the driver logs an error and stops waiting on every command. OCS does not answer while it waits out those delays, so shorter gaps are normal. It tries one command every 5 seconds until OCS replies, then resumes normal polling. Weather sensors go to Alert while there are no replies.
 
+OCS also answers late for a short time after a roof open, close or stop command, and a dome unpark (:DR#) takes up to 0.5 seconds to answer. For these, the driver waits for a reply for as long as both roof interlock delays plus 1 second, instead of the usual 0.1 seconds over USB or 1 second over a network. This lets the dome park and close the roof at the same time, as the Ekos Observatory module does on a weather alert.
+
 ### Options
 <img src="Options_Tab.png" alt="Options Tab" width="422" height="359" title="Options Tab">
 

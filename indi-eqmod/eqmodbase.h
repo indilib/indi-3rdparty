@@ -181,6 +181,8 @@ class EQMod : public INDI::Telescope, public INDI::GuiderInterface
         double GetDETrackRate();
         double GetDefaultRATrackRate();
         double GetDefaultDETrackRate();
+        // End running guide pulses without the motor commands of their timeout
+        void CancelGuidePulses();
         static void timedguideNSCallback(void *userpointer);
         static void timedguideWECallback(void *userpointer);
         double GetRASlew();

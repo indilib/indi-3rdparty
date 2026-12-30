@@ -1242,17 +1242,11 @@ bool ToupBase::ISNewSwitch(const char *dev, const char *name, ISState *states, c
         //////////////////////////////////////////////////////////////////////
         if (m_CoolerSP.isNameMatch(name))
         {
-            if (m_CoolerSP.isUpdated(states, names, n))
-            {
-                m_CoolerSP.update(states, names, n);
-                activateCooler(m_CoolerSP[INDI_ENABLED].getState() == ISS_ON);
-            }
-            else
-            {
-                m_CoolerSP.setState(IPS_OK);
-                m_CoolerSP.apply();
-                return true;
-            }
+            // Do not skip a request that matches the cached switch: the cached state can
+            // differ from the camera (e.g. after reconnect or a cooler turned on by
+            // SetTemperature), so let activateCooler() compare against the camera itself.
+            m_CoolerSP.update(states, names, n);
+            activateCooler(m_CoolerSP[INDI_ENABLED].getState() == ISS_ON);
             return true;
         }
 
@@ -1708,14 +1702,18 @@ int ToupBase::SetTemperature(double temperature)
 bool ToupBase::activateCooler(bool enable)
 {
     int val = 0;
-    auto isCoolerOn = false;
     HRESULT rc = FP(get_Option(m_Handle, CP(OPTION_TEC), &val));
-    if (SUCCEEDED(rc))
-        isCoolerOn = (val != 0);
 
-    // If no state change, return.
-    if ( (enable && isCoolerOn) || (!enable && !isCoolerOn))
+    // Skip the write only when the camera confirms it is already in the requested state,
+    // and publish that state. A failed read must not suppress the request.
+    if (SUCCEEDED(rc) && (val != 0) == enable)
+    {
+        m_CoolerSP.reset();
+        m_CoolerSP[enable ? INDI_ENABLED : INDI_DISABLED].setState(ISS_ON);
+        m_CoolerSP.setState(enable ? IPS_BUSY : IPS_IDLE);
+        m_CoolerSP.apply();
         return true;
+    }
 
     rc = FP(put_Option(m_Handle, CP(OPTION_TEC), enable ? 1 : 0));
     m_CoolerSP.reset();

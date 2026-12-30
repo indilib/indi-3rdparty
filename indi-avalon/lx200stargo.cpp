@@ -148,6 +148,23 @@ bool LX200StarGo::ISNewSwitch(const char *dev, const char *name, ISState *states
 {
     if (dev != nullptr && strcmp(dev, getDeviceName()) == 0)
     {
+        // Homing, a sync or another track mode must not override a park in progress. The park carries on.
+        if (TrackState == SCOPE_PARKING)
+        {
+            if (!strcmp(name, SyncHomeSP.name) || !strcmp(name, MountGotoHomeSP.name))
+            {
+                LOG_ERROR("Cannot home while parking.");
+                IDSetSwitch(!strcmp(name, SyncHomeSP.name) ? &SyncHomeSP : &MountGotoHomeSP, nullptr);
+                return true;
+            }
+            if (TrackModeSP.isNameMatch(name))
+            {
+                LOG_WARN("Telescope is parking, abort parking before changing track mode.");
+                TrackModeSP.apply();
+                return false;
+            }
+        }
+
         // sync home position
         if (!strcmp(name, SyncHomeSP.name))
         {

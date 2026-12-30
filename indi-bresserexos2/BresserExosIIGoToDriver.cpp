@@ -176,6 +176,8 @@ bool BresserExosIIDriver::ReadScopeStatus()
             break;
 
         case TelescopeMountControl::TelescopeMountState::Parked:
+            if (TrackState == SCOPE_PARKING)
+                SetParked(true);
             TrackState = SCOPE_PARKED;
             break;
 
@@ -220,8 +222,14 @@ bool BresserExosIIDriver::ISNewText(const char *dev, const char *name, char *tex
 //Park the telescope. This will slew the telescope to the parking position == home position.
 bool BresserExosIIDriver::Park()
 {
-    mMountControl.ParkPosition();
-    SetParked(true);
+    if (!mMountControl.ParkPosition())
+    {
+        LOG_ERROR("BresserExosIIDriver::Park: failed to park!");
+        return false;
+    }
+
+    //ReadScopeStatus() reports the mount as parked once it has reached the parking position.
+    TrackState = SCOPE_PARKING;
 
     return true;
 }

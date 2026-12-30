@@ -50,5 +50,10 @@ jobs:
       - name: Test OCS driver with a mock controller
         run: ctest --test-dir build/indi-3rdparty/indi-ocs --output-on-failure -j4
 
+      # The driver logic is the same on every distribution, so one is enough.
+      - name: Test EQMod driver with its simulator
+        if: matrix.container == 'ubuntu'
+        run: ctest --test-dir build/indi-3rdparty/indi-eqmod --output-on-failure --no-tests=error -j4
+
       - name: Install INDI 3rd Party Drivers
         run: indi-3rdparty/scripts/indi-3rdparty-install.sh

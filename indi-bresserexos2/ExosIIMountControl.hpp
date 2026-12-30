@@ -23,6 +23,8 @@
 
  #pragma once
 
+#include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -183,6 +185,7 @@ class ExosIIMountControl :
                                              TelescopeMountState::Parked);
             mMountStateMachine.AddTransition(TelescopeMountState::Connected, TelescopeSignals::Track, TelescopeMountState::Tracking);
             mMountStateMachine.AddTransition(TelescopeMountState::Connected, TelescopeSignals::Slew, TelescopeMountState::Slewing);
+            mMountStateMachine.AddTransition(TelescopeMountState::Connected, TelescopeSignals::Park, TelescopeMountState::ParkingIssued);
             mMountStateMachine.AddTransition(TelescopeMountState::Connected, TelescopeSignals::Disconnect,
                                              TelescopeMountState::Disconnected);
 
@@ -392,6 +395,7 @@ class ExosIIMountControl :
                 bool rc = SerialDeviceControl::SerialCommandTransceiver<InterfaceType, TelescopeMountControl::ExosIIMountControl<InterfaceType>>::SendMessageBuffer(
                               &messageBuffer[0], 0, messageBuffer.size());
 
+                mStationaryReports = 0;
 
                 return rc && mMountStateMachine.DoTransition(TelescopeSignals::Park);
             }
@@ -683,8 +687,16 @@ class ExosIIMountControl :
                     break;
 
                 case TelescopeMountState::ParkingIssued:
+                    //absDelta only covers the right ascension, the mount may still be moving in declination.
+                    if(lastCoordinates.Declination != coordinatesReceived.Declination)
+                    {
+                        mStationaryReports = 0;
+                    }
+
                     if(absDelta > 0.0f)
                     {
+                        mStationaryReports = 0;
+
                         if(absDelta > TRACK_SLEW_THRESHOLD)
                         {
                             signal = TelescopeSignals::Slew;
@@ -694,7 +706,9 @@ class ExosIIMountControl :
                             signal = TelescopeSignals::Track;
                         }
                     }
-                    else
+                    //one unchanged report is not enough: the mount may not have started to move yet.
+                    else if(!std::isnan(absDelta) && lastCoordinates.Declination == coordinatesReceived.Declination &&
+                            ++mStationaryReports >= PARKED_STATIONARY_REPORTS)
                     {
                         signal = TelescopeSignals::ParkingPositionReached;
                     }
@@ -838,6 +852,10 @@ class ExosIIMountControl :
 
         //holds the state of motion, direction and rate.
         SerialDeviceControl::CriticalData<MotionState> mMotionState;
+
+        //unchanged coordinate reports in a row since the park command or the last motion.
+        static constexpr int PARKED_STATIONARY_REPORTS = 3;
+        std::atomic<int> mStationaryReports { 0 };
 
         //motion control thread structure, to periodically sent direction commands.
         std::thread mMotionCommandThread;

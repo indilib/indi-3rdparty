@@ -27,6 +27,7 @@
 #include "starbook_types.h"
 #include "connectioncurl.h"
 #include "command_interface.h"
+#include "parkmonitor.h"
 
 class StarbookDriver : public INDI::Telescope
 {
@@ -51,6 +52,8 @@ private:
     starbook::StarbookState last_known_state;
 
     int failed_res;
+
+    ParkMonitor park_monitor;
 
     void LogResponse(const std::string &cmd, const starbook::ResponseCode &rc);
 

@@ -22,6 +22,7 @@
 
 #include "qhy_ccd.h"
 #include "qhy_ccd_hotplug_handler.h"
+#include "qhy_cooling_power.h"
 #include "config.h"
 #include <stream/streammanager.h>
 #include <hotplugmanager.h>
@@ -2292,18 +2293,19 @@ void QHYCCD::updateTemperature()
         TemperatureNP.apply();
     }
 
-    // Update cooling power if needed.
-    if (std::abs(currentCoolingPower - CoolerN[0].value) > UPDATE_THRESHOLD)
+    // The SDK reports raw PWM, while CoolerN stores the last percentage.
+    // Publish changes in power, entry into an alert, or recovery from it.
+    if (shouldPublishCoolingPower(currentCoolingPower, CoolerN[0].value, UPDATE_THRESHOLD, CoolerNP.s == IPS_ALERT))
     {
-        if (currentCoolingPower > 255)
+        if (!isValidCoolingPower(currentCoolingPower))
             CoolerNP.s = IPS_ALERT;
         else
         {
-            CoolerN[0].value      = currentCoolingPower / 255.0 * 100;
+            CoolerN[0].value      = toCoolingPowerPercent(currentCoolingPower);
             CoolerNP.s = CoolerN[0].value > 0 ? IPS_BUSY : IPS_IDLE;
         }
         IDSetNumber(&CoolerNP, nullptr);
-        LOGF_DEBUG("Cooling Power: %.f (%.2f%%)", currentCoolingPower, currentCoolingPower / 255.0 * 100);
+        LOGF_DEBUG("Cooling Power: %.f (%.2f%%)", currentCoolingPower, toCoolingPowerPercent(currentCoolingPower));
     }
 
     // Synchronize state of cooling power and cooling switch
@@ -2501,9 +2503,14 @@ bool QHYCCD::StopStreaming()
     pthread_mutex_lock(&condMutex);
     m_ThreadRequest = StateAbort;
     pthread_cond_signal(&cv);
-    while (m_ThreadState == StateStream)
+    // A recording that reaches its duration or frame count is stopped from the imaging thread, inside
+    // Streamer->newFrame(). That thread must not wait for itself: streamVideo() ends when newFrame() returns.
+    if (!pthread_equal(pthread_self(), m_ImagingThread))
     {
-        pthread_cond_wait(&cv, &condMutex);
+        while (m_ThreadState == StateStream)
+        {
+            pthread_cond_wait(&cv, &condMutex);
+        }
     }
     pthread_mutex_unlock(&condMutex);
     StopQHYCCDLive(m_CameraHandle);

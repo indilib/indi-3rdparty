@@ -335,6 +335,26 @@ EXPORTC uint32_t STDCALL BeginQHYCCDLive(qhyccd_handle *handle);
   */
 EXPORTC uint32_t STDCALL GetQHYCCDLiveFrame(qhyccd_handle *handle,uint32_t *w,uint32_t *h,uint32_t *bpp,uint32_t *channels,uint8_t *imgdata);
 
+/**
+  @fn uint32_t GetQHYCCDLiveFrameWithTimeout(qhyccd_handle *handle,uint32_t timeout_ms,uint32_t *w,uint32_t *h,uint32_t *bpp,uint32_t *channels,uint8_t *imgdata)
+  @brief wait for one complete live frame without requiring application polling
+  @param handle camera control handle
+  @param timeout_ms maximum wait time in milliseconds. 0 keeps the non-blocking behavior.
+  @return QHYCCD_SUCCESS, QHYCCD_ERROR_TIMEOUT, QHYCCD_ERROR_DEVICELOSE, or another QHYCCD_ERROR code
+ */
+EXPORTC uint32_t STDCALL GetQHYCCDLiveFrameWithTimeout(qhyccd_handle *handle,uint32_t timeout_ms,uint32_t *w,uint32_t *h,uint32_t *bpp,uint32_t *channels,uint8_t *imgdata);
+
+/**
+  @fn uint32_t GetQHYCCDLiveFrameTiming(qhyccd_handle *handle,QHYCCDLiveFrameTiming *timing)
+  @brief return host-observed live frame timing and recommended watchdog timeouts
+  @param handle camera control handle
+  @param timing output timing structure. struct_size is filled by the SDK.
+          Continuous and Burst modes fill different recommended timeout fields;
+          see QHYCCDLiveFrameTiming comments in qhyccdstruct.h.
+  @return QHYCCD_SUCCESS or another QHYCCD_ERROR code
+ */
+EXPORTC uint32_t STDCALL GetQHYCCDLiveFrameTiming(qhyccd_handle *handle,QHYCCDLiveFrameTiming *timing);
+
 /** \fn uint32_t StopQHYCCDLive(qhyccd_handle *handle)
       \brief stop the camera continue exposing
 	  \param handle camera control handle
@@ -459,6 +479,8 @@ EXPORTC uint32_t STDCALL SetQHYCCDTrigerMode(qhyccd_handle *handle,uint32_t mode
 EXPORTC uint32_t STDCALL SetQHYCCDTrigerFunction(qhyccd_handle *h,bool value);
 EXPORTC uint32_t STDCALL SetQHYCCDTrigerInOnly(qhyccd_handle* h, bool value);
 EXPORTC uint32_t STDCALL SetQHYCCDTrigerOutOnly(qhyccd_handle* h, bool value);
+EXPORTC uint32_t STDCALL GetQHYCCDTrigerFunctionCapability(qhyccd_handle *handle, uint32_t *capability);
+EXPORTC uint32_t STDCALL SetQHYCCDTrigerFunctionMode(qhyccd_handle *handle, uint32_t mode);
 //Setup triger-out mode on/off
 EXPORTC uint32_t STDCALL EnableQHYCCDTrigerOut(qhyccd_handle *handle);
 EXPORTC uint32_t STDCALL EnableQHYCCDTrigerOutA(qhyccd_handle *handle);
@@ -981,6 +1003,8 @@ EXPORTFUNC void RegisterTransferEventError( void (*transfer_event_error_func)())
 EXPORTFUNC void RegisterPnpEventUVLO(void (*in_pnp_event_uvlo_func)(char* id, uint8_t status));
 
 EXPORTFUNC uint32_t STDCALL PCIEClearDDR(qhyccd_handle *handle);
+EXPORTFUNC uint32_t STDCALL SetQHYCCDPCIECardSize(qhyccd_handle* handle);
+EXPORTFUNC uint32_t STDCALL GetQHYCCDPCIECardInfo(qhyccd_handle* handle, uint8_t *buf);
 EXPORTFUNC uint32_t STDCALL GetReadModesNumber(char* deviceID,uint32_t* numModes);
 
 EXPORTFUNC uint32_t STDCALL GetReadModeName(char* deviceID, uint32_t modeIndex, char* modeName);
@@ -1099,6 +1123,11 @@ EXPORTC int STDCALL QHYCCD_fpga_recv( int chnl, void * data, int len,
 EXPORTC void STDCALL QHYCCD_fpga_reset();
 #endif
 
+EXPORTC uint32_t STDCALL GetQHYCCDFPGATemp(qhyccd_handle* handle, double* temp);
+EXPORTC char* STDCALL GetQHYCCDLastError();
+EXPORTC uint32_t STDCALL ClearQHYCCDImageQueue(qhyccd_handle* handle);
+EXPORTC uint32_t STDCALL QHYRemoveThermalNoise(uint8_t* imgdata, uint32_t w, uint32_t h, uint32_t bpp, uint32_t channel, int value = 40);
+
 #endif
 
 /// ----------------------------------
@@ -1120,9 +1149,3 @@ EXPORTFUNC uint32_t STDCALL QHYCCD_GainValueToDbGain(qhyccd_handle *h,double gai
 EXPORTFUNC uint32_t STDCALL QHYCCD_curveSystemGain(qhyccd_handle *handle,double gainV,double *systemgain);
 EXPORTFUNC uint32_t STDCALL QHYCCD_curveFullWell(qhyccd_handle *handle,double gainV,double *fullwell);
 EXPORTFUNC uint32_t STDCALL QHYCCD_curveReadoutNoise(qhyccd_handle *handle,double gainV,double *readoutnoise);
-
-EXPORTC uint32_t STDCALL GetQHYCCDFPGATemp(qhyccd_handle* handle, double* temp);
-
-EXPORTC char* STDCALL GetQHYCCDLastError();
-
-EXPORTC uint32_t STDCALL ClearQHYCCDImageQueue(qhyccd_handle* handle);

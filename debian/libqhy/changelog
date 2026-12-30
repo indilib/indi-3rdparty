@@ -1,3 +1,9 @@
+libqhy (26.12.20) bullseye; urgency=medium
+
+  * Upstream release.
+
+ -- Jasem Mutlaq <mutlaqja@ikarustech.com>  Sun, 20 Dec 2026 07:56:50 +0000
+
 libqhy (26.7.21) bullseye; urgency=medium
 
   * Upstream release.

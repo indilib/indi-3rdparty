@@ -24,7 +24,7 @@ else(INDI_JSONLIB)
 endif(INDI_JSONLIB)
 
 set(INDI_QHY_VERSION_MAJOR 2)
-set(INDI_QHY_VERSION_MINOR 9)
+set(INDI_QHY_VERSION_MINOR 10)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h )
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/indi_qhy.xml.cmake ${CMAKE_CURRENT_BINARY_DIR}/indi_qhy.xml )
@@ -105,3 +105,9 @@ IF (${CMAKE_SYSTEM_NAME} MATCHES "Linux|FreeBSD")
 endif()
 
 install(TARGETS indi_qhy_focuser RUNTIME DESTINATION bin )
+
+if(INDI_BUILD_UNITTESTS)
+    enable_testing()
+    add_executable(test_qhy_cooling_power tests/test_cooling_power.cpp)
+    add_test(NAME qhy_cooling_power COMMAND test_qhy_cooling_power)
+endif()

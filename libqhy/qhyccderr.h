@@ -57,6 +57,11 @@
 
 #define QHYCCD_ERROR_DEVICELOSE          -3
 
+/**
+ * The requested operation did not complete before its timeout expired.
+ */
+#define QHYCCD_ERROR_TIMEOUT             -4
+
 #if 0
 /**
  * There is no camera connected */

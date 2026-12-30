@@ -27,7 +27,7 @@ else(INDI_HIDAPILIB)
 endif(INDI_HIDAPILIB)
 
 set(ASI_VERSION_MAJOR 2)
-set(ASI_VERSION_MINOR 8)
+set(ASI_VERSION_MINOR 9)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h )
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/indi_asi.xml.cmake ${CMAKE_CURRENT_BINARY_DIR}/indi_asi.xml)
@@ -181,3 +181,9 @@ install(TARGETS asi_multi_camera_test RUNTIME DESTINATION bin)
 install(TARGETS asi_camera_bench RUNTIME DESTINATION bin)
 install(TARGETS asi_wheel_test RUNTIME DESTINATION bin)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/indi_asi.xml DESTINATION ${INDI_DATA_DIR})
+
+if(INDI_BUILD_UNITTESTS)
+    enable_testing()
+    add_executable(test_asi_cooler_power tests/test_cooler_power.cpp)
+    add_test(NAME asi_cooler_power COMMAND test_asi_cooler_power)
+endif()

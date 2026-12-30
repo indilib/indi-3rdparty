@@ -949,6 +949,19 @@ bool CelestronAUX::ISNewNumber(const char *dev, const char *name, double values[
     // Check focuser interface
     if (FI::processNumber(dev, name, values, names, n))
         return true;
+
+    // A pulse takes over the axis, and a mount that stopped while parking counts as parked. After a pulse the axis
+    // only gets its old rate back while tracking, so a parked mount would keep moving.
+    if (dev && !strcmp(dev, getDeviceName()) && (isParked() || TrackState == SCOPE_PARKING) &&
+            (GuideNSNP.isNameMatch(name) || GuideWENP.isNameMatch(name)))
+    {
+        LOG_WARN(isParked() ? "Cannot guide while parked." : "Cannot guide while parking.");
+        auto &guide = GuideNSNP.isNameMatch(name) ? GuideNSNP : GuideWENP;
+        guide.setState(IPS_ALERT);
+        guide.apply();
+        return true;
+    }
+
     // Check guider interface
     if (GI::processNumber(dev, name, values, names, n))
         return true;
@@ -982,6 +995,18 @@ bool CelestronAUX::ISNewNumber(const char *dev, const char *name, double values[
             SlewLimitPositionNP.setState(IPS_OK);
             SlewLimitPositionNP.apply();
             saveConfig(true, SlewLimitPositionNP.getName());
+            return true;
+        }
+
+        // As for a goto in the base class: a parked mount stays where it is, and a park in progress carries on.
+        if ((isParked() || TrackState == SCOPE_PARKING) &&
+                (HorizontalCoordsNP.isNameMatch(name) || EncoderNP.isNameMatch(name)))
+        {
+            LOG_WARN(isParked() ? "Please unpark the mount before issuing any motion/sync commands." :
+                     "Mount is parking. Abort parking before issuing any motion/sync commands.");
+            auto &coords = EncoderNP.isNameMatch(name) ? EncoderNP : HorizontalCoordsNP;
+            coords.setState(IPS_ALERT);
+            coords.apply();
             return true;
         }
 
@@ -1210,6 +1235,22 @@ bool CelestronAUX::ISNewSwitch(const char *dev, const char *name, ISState *state
         // Homing/Leveling
         if (HomeSP.isNameMatch(name))
         {
+            if (isParked())
+            {
+                LOG_ERROR("Cannot home while parked.");
+                HomeSP.reset();
+                HomeSP.setState(IPS_ALERT);
+                HomeSP.apply();
+                return true;
+            }
+
+            if (TrackState == SCOPE_PARKING)
+            {
+                LOG_ERROR("Cannot home while parking.");
+                HomeSP.apply();
+                return true;
+            }
+
             HomeSP.update(states, names, n);
             bool rc = false;
             switch (HomeSP.findOnSwitchIndex())
