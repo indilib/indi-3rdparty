@@ -55,7 +55,7 @@ ASIEAF::ASIEAF(const EAF_INFO &info, const char *name, const std::string &serial
     , mEAFInfo(info)
     , mSerialNumber(serialNumber)
 {
-    setVersion(1, 2);
+    setVersion(1, 3);
 
     // Apply saved nickname from serial number. Returns true if a nickname was found.
     // If no nickname exists, fall back to the unique name supplied by the hotplug handler
@@ -386,6 +386,10 @@ bool ASIEAF::SyncFocuser(uint32_t ticks)
 
 bool ASIEAF::gotoAbsolute(uint32_t position)
 {
+    // The EAF refuses a new target while it moves
+    if (isMoving() && !AbortFocuser())
+        return false;
+
     EAF_ERROR_CODE rc = EAFMove(m_ID, position);
     if (rc != EAF_SUCCESS)
     {
@@ -615,8 +619,8 @@ void ASIEAF::TimerHit()
             }
             else
             {
-                // if temp delta is over hysteris value
-                if(abs(meanTemp - TempCLastTemp) > TempCHyster)
+                // if temp delta is over hysteris value, but not during a move, as this would replace its target
+                if(abs(meanTemp - TempCLastTemp) > TempCHyster && !isMoving())
                 {
                     // adjust position
                     int steps = (int)((meanTemp - TempCLastTemp) * (double)TempCSteps);
@@ -647,6 +651,9 @@ bool ASIEAF::AbortFocuser()
         LOGF_ERROR("Failed to stop focuser. Error: %d", rc);
         return false;
     }
+
+    // The EAF accepts but drops a target that comes too early after a stop: 0.1 s is too early, 0.2 s is not
+    usleep(300000);
     return true;
 }
 
