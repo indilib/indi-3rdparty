@@ -175,7 +175,8 @@ def repr_angle(a):
 
 
 def unpack_int3(d):
-    return struct.unpack('!i',b'\x00'+d[:3])[0]/2**24
+    # The driver sends short big-endian payloads for small values, so pad on the left.
+    return struct.unpack('!i',b'\x00'+bytes(d[:3]).rjust(3,b'\x00'))[0]/2**24
 
 def pack_int3(f):
     return struct.pack('!i',int(f*(2**24)))[1:]

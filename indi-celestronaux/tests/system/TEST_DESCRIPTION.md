@@ -89,6 +89,20 @@ Simulates real-world observing sessions.
 
 ---
 
+## Guiding (`test_guiding.py`)
+Focus on pulse guiding on an EQ GEM mount: long-pulse chunking, Abort during a pulse, and the 6.12 motor firmware gate.
+
+A recording proxy on port 2001 sits between the driver and the simulator. It records every AUX packet the driver sends and can rewrite the motor controllers' `GET_VER` replies to fake older firmware. Each test starts its own `indiserver` on port 7625 with a fresh `INDICONFIG` file that sets the mount type to EQ GEM, so no state carries over between tests.
+
+*   **`test_long_pulse_is_sent_in_chunks`:** a 6 s west pulse goes out as `MC_AUX_GUIDE` chunks of 2.55 + 2.55 + 0.90 s, about 2.55 s apart.
+*   **`test_abort_stops_remaining_chunks`:** Abort 1 s into a 10 s pulse; no further `MC_AUX_GUIDE` is sent and the guide property returns to Idle.
+*   **`test_old_firmware_falls_back_to_rate_shift`:** with motor firmware 6.11, the driver sends rate-shift commands and no `MC_AUX_GUIDE`.
+*   **`test_cutoff_firmware_uses_aux_guide`:** with motor firmware 6.12, a 1 s pulse goes out as a single `MC_AUX_GUIDE`.
+
+**Requirements:** a simulator on port 2000, either `caux-sim` or the bundled `simulator/nse_simulator.py`. The tests are skipped when nothing listens on port 2000, and they are not registered with ctest, so nothing runs them automatically: run them by hand with `pytest tests/system/test_guiding.py`.
+
+---
+
 ## Infrastructure and Safety
 *   **Soft Reset:** Every test ensures a clean state by clearing alignment points and unparking.
 *   **Safety Interlock:** The `driver_client_context` manager automatically sends an `ABORT` command upon test completion (pass or fail) to prevent runaway slewing.

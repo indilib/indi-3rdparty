@@ -1,5 +1,9 @@
 # Changelog - indi-celestronaux System Tests
 
+## [2026-12-29] - Version 1.13.0 - Firmware-Gated Guiding, Long Pulses
+- **Firmware-gated pulse guiding**: motor firmware older than 6.12 on either axis (the cutoff INDI Core's `celestrongps` uses) falls back to rate-shift guiding, with a log message
+- **Long guide pulses**: pulses over 2.55 s are sent as consecutive `MC_AUX_GUIDE` chunks. Abort, Park or a goto stops any remaining chunks
+
 ## [2026-12-25] - Version 1.12 - No motion while parked
 - Horizontal coordinates, encoder steps and homing are refused while the mount is parked: they moved it without unparking
 - Guide pulses are refused while the mount is parked: with rate shift guiding the axis kept moving after the pulse
