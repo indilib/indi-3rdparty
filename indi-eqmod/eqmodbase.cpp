@@ -1957,6 +1957,9 @@ bool EQMod::Goto(double r, double d)
 
     try
     {
+        // The end of a guide pulse would stop the axis on its way to the target.
+        CancelGuidePulses();
+
         // stop motor
         mount->StopRA();
         mount->StopDE();
@@ -3670,6 +3673,8 @@ bool EQMod::SetTrackEnabled(bool enabled)
             RememberTrackState = TrackState;
             mount->StopRA();
             mount->StopDE();
+            // The end of a guide pulse would start the motor again.
+            CancelGuidePulses();
         }
     }
     catch (EQModError e)
