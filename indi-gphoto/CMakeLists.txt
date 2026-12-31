@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 PROJECT(indi_gphoto C CXX)
 
 set(INDI_GPHOTO_VERSION_MAJOR 3)
-set(INDI_GPHOTO_VERSION_MINOR 5)
+set(INDI_GPHOTO_VERSION_MINOR 6)
 
 LIST(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake_modules/")
 LIST(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake_modules/")
@@ -126,3 +126,12 @@ install(TARGETS gphoto_camera_test DESTINATION bin)
 IF (UNIX AND NOT APPLE AND INDI_INSTALL_UDEV_RULES)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/85-disable-dslr-automout.rules DESTINATION ${UDEVRULES_INSTALL_DIR})
 ENDIF ()
+
+########### Tests ###########
+if (INDI_BUILD_UNITTESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    enable_testing()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME gphoto_simulation
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulation.py $<TARGET_FILE:indi_gphoto_ccd>)
+    set_tests_properties(gphoto_simulation PROPERTIES TIMEOUT 120)
+endif ()

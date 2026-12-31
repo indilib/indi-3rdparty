@@ -655,7 +655,12 @@ bool GPhotoCCD::ISNewSwitch(const char * dev, const char * name, ISState * state
         {
             AutoFocusSP.reset();
             char errMsg[MAXRBUF] = {0};
-            if (gphoto_auto_focus(gphotodrv, errMsg) == GP_OK)
+            if (isSimulation())
+            {
+                AutoFocusSP.setState(IPS_ALERT);
+                LOG_ERROR("Auto focus is not supported in simulation mode.");
+            }
+            else if (gphoto_auto_focus(gphotodrv, errMsg) == GP_OK)
                 AutoFocusSP.setState(IPS_OK);
             else
             {
@@ -674,7 +679,7 @@ bool GPhotoCCD::ISNewSwitch(const char * dev, const char * name, ISState * state
             auto onSwitch =  IUFindOnSwitchName(states, names, n);
             int captureTarget = (!strcmp(onSwitch,
                                          CaptureTargetSP[CAPTURE_INTERNAL_RAM].getName()) ? CAPTURE_INTERNAL_RAM : CAPTURE_SD_CARD);
-            int ret = gphoto_set_capture_target(gphotodrv, captureTarget);
+            int ret = isSimulation() ? GP_OK : gphoto_set_capture_target(gphotodrv, captureTarget);
             if (ret == GP_OK)
             {
                 CaptureTargetSP.setState(IPS_OK);
@@ -723,13 +728,15 @@ bool GPhotoCCD::ISNewSwitch(const char * dev, const char * name, ISState * state
                         CaptureTargetSP.reset();
                         CaptureTargetSP.setState(IPS_OK);
                         CaptureTargetSP[CAPTURE_SD_CARD].setState(ISS_ON);
-                        gphoto_set_capture_target(gphotodrv, CAPTURE_SD_CARD);
+                        if (isSimulation() == false)
+                            gphoto_set_capture_target(gphotodrv, CAPTURE_SD_CARD);
                         CaptureTargetSP.apply();
                     }
                     break;
             }
 
-            gphoto_handle_sdcard_image(gphotodrv, static_cast<CameraImageHandling>(index));
+            if (isSimulation() == false)
+                gphoto_handle_sdcard_image(gphotodrv, static_cast<CameraImageHandling>(index));
             SDCardImageSP.apply();
             saveConfig(SDCardImageSP);
             return true;
@@ -811,7 +818,8 @@ bool GPhotoCCD::ISNewNumber(const char * dev, const char * name, double values[]
             DownloadTimeoutNP.setState(IPS_OK);
             DownloadTimeoutNP.apply();
             saveConfig(DownloadTimeoutNP);
-            gphoto_set_download_timeout(gphotodrv, DownloadTimeoutNP[0].getValue());
+            if (isSimulation() == false)
+                gphoto_set_download_timeout(gphotodrv, DownloadTimeoutNP[0].getValue());
             return true;
         }
 
@@ -1262,7 +1270,8 @@ bool GPhotoCCD::grabImage()
     {
         PrimaryCCD.setFrameBufferSize(0);
         ExposureComplete(&PrimaryCCD);
-        gphoto_read_exposure_fd(gphotodrv, -1);
+        if (isSimulation() == false)
+            gphoto_read_exposure_fd(gphotodrv, -1);
     }
     else if (EncodeFormatSP[FORMAT_FITS].getState() == ISS_ON || EncodeFormatSP[FORMAT_XISF].getState() == ISS_ON)
     {
@@ -1277,8 +1286,9 @@ bool GPhotoCCD::grabImage()
             }
 
             strncpy(filename, uploadFile, MAXRBUF);
-            const char *found = strchr(filename, '.');
-            if (found == nullptr)
+            const char *found = strrchr(filename, '.');
+            // A dot in one of the folders does not count
+            if (found == nullptr || strchr(found, '/') != nullptr)
             {
                 LOGF_ERROR("Upload filename %s is invalid.", uploadFile);
                 return false;
@@ -1532,6 +1542,20 @@ bool GPhotoCCD::grabImage()
     {
         if (isSimulation())
         {
+            if (uploadFile == nullptr || !uploadFile[0])
+            {
+                LOG_WARN("You must specify simulation file path under Options.");
+                return false;
+            }
+
+            const char *found = strrchr(uploadFile, '.');
+            // A dot in one of the folders does not count
+            if (found == nullptr || strchr(found, '/') != nullptr)
+            {
+                LOGF_ERROR("Upload filename %s is invalid.", uploadFile);
+                return false;
+            }
+
             int fd = open(uploadFile, O_RDONLY);
             struct stat sb;
 
@@ -1570,7 +1594,7 @@ bool GPhotoCCD::grabImage()
             // Close file
             close(fd);
             // Set extension (eg. cr2..etc)
-            PrimaryCCD.setImageExtension(strchr(uploadFile, '.') + 1);
+            PrimaryCCD.setImageExtension(found + 1);
             // We are ready to unlock
             guard.unlock();
 
@@ -1983,6 +2007,12 @@ void GPhotoCCD::UpdateFocusMotionCallback()
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 bool GPhotoCCD::StartStreaming()
 {
+    if (isSimulation())
+    {
+        LOG_ERROR("Live view is not supported in simulation mode.");
+        return false;
+    }
+
     if (gphoto_start_preview(gphotodrv) == GP_OK)
     {
         Streamer->setPixelFormat(INDI_RGB);
