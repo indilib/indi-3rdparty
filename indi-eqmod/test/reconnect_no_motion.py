@@ -14,6 +14,7 @@ usage: reconnect_no_motion.py <indi_eqmod_telescope> [indiserver]
 """
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -104,6 +105,19 @@ class Client:
         with self.lock:
             return list(self.messages[index:])
 
+    def log_commands(self):
+        """Have the driver report each command it sends to the motor controller."""
+        self.switch('DEBUG', 'ENABLE')
+        # The level the driver calls "Serial Port".
+        for name, level in (('DEBUG_LEVEL', 'DBG_EXTRA_3'), ('LOGGING_LEVEL', 'LOG_EXTRA_3')):
+            self.wait(lambda: self.prop(name) is not None, 5, name)
+            self.switch(name, level)
+        self.wait(lambda: self.commands_since(0, 'j'), 5, 'the commands to be reported')
+
+    def commands_since(self, index, letters):
+        """The commands of these kinds sent since then (skywatcher.h: G mode, I speed, J start, K stop, j position)."""
+        return [m for m in self.messages_since(index) if re.search('dispatch_command: ":[%s]' % letters, m)]
+
     def wait(self, condition, timeout, what):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -172,7 +186,9 @@ def main():
                                   cwd=directory, env=env, stdout=log, stderr=log)
         try:
             client = Client(port)
-            client.wait(lambda: client.prop('SIMULATION') is not None, 15, 'driver')
+            client.wait(lambda: client.prop('SIMULATION') and client.prop('DEVICE_AUTO_SEARCH'), 15, 'driver')
+            client.switch('DEVICE_AUTO_SEARCH', 'INDI_DISABLED')
+            client.wait(lambda: client.prop('DEVICE_AUTO_SEARCH')['values'].get('INDI_DISABLED') == 'On', 5, 'no search')
             client.switch('SIMULATION', 'ENABLE')
             client.wait(lambda: client.prop('SIMULATION')['values'].get('ENABLE') == 'On', 5, 'simulation')
             client.connect()
