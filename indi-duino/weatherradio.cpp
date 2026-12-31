@@ -30,6 +30,7 @@
 #include <map>
 
 #include <sys/stat.h>
+#include <termios.h>
 
 #include "indistandardproperty.h"
 #include "indilogger.h"
@@ -45,7 +46,10 @@ const char *CALIBRATION_TAB = "Calibration";
 /* Our weather station auto pointer */
 std::unique_ptr<WeatherRadio> station_ptr(new WeatherRadio());
 
-#define MAX_WEATHERBUFFER 512
+// The firmware reserves 2048 bytes for the values of all sensors
+#define MAX_WEATHERBUFFER 4096
+// Longest response of the HTTP server
+#define MAX_HTTPRESPONSE 65536
 
 #define ARDUINO_SETTLING_TIME 5
 
@@ -70,7 +74,11 @@ std::unique_ptr<WeatherRadio> station_ptr(new WeatherRadio());
 ***************************************************************************************/
 static size_t WriteCallback(void *contents, size_t size, size_t nmemb, void *userp)
 {
-    strcpy(static_cast<char *>(userp), static_cast<char *>(contents));
+    std::string *response = static_cast<std::string *>(userp);
+    // CURL calls this for every part of the response. The parts do not end with a zero.
+    if (response->size() + size * nmemb > MAX_HTTPRESPONSE)
+        return 0; // CURL stops and reports an error
+    response->append(static_cast<char *>(contents), size * nmemb);
     return size * nmemb;
 }
 
@@ -660,9 +668,9 @@ bool WeatherRadio::ISNewText(const char *dev, const char *name, char *texts[], c
             for (int i = 0; i < n; i++)
             {
                 if (strcmp(names[i], "ADDRESS") == 0)
-                    strcpy(hostname, texts[i]);
+                    hostname = texts[i];
                 else if (strcmp(names[i], "PORT") == 0)
-                    strcpy(port, texts[i]);
+                    port = texts[i];
             }
             // fall through to pass the text vector to the base class
         }
@@ -1323,13 +1331,13 @@ bool WeatherRadio::parseCanonicalName(sensor_name *sensor, std::string name)
 bool WeatherRadio::executeCommand(wr_command cmd)
 {
     std::string cmdstring = commands[cmd];
-    char response[MAX_WEATHERBUFFER] = {0};
-    int length = 0;
     // communication through a serial (USB) interface
     if (getActiveConnection()->type() == Connection::Interface::CONNECTION_SERIAL)
     {
+        char response[MAX_WEATHERBUFFER] = {0};
+        int length = 0;
         // first clear the read buffer for unexpected data
-        while (receiveSerial(response, &length, '\n', 0))
+        while (receiveSerial(response, sizeof(response), &length, '\n', 0))
         {
             if (response[0] == '\0') // nothing received
                 break;
@@ -1344,7 +1352,7 @@ bool WeatherRadio::executeCommand(wr_command cmd)
             return false;
         }
         // read the response lines
-        bool result = receiveSerial(response, &length, '\n', getTTYTimeout());
+        bool result = receiveSerial(response, sizeof(response), &length, '\n', getTTYTimeout());
         if (result)
             handleResponse(cmd, response, length);
         else
@@ -1353,7 +1361,7 @@ bool WeatherRadio::executeCommand(wr_command cmd)
             return false;
         }
         // read subsequent lines
-        while (receiveSerial(response, &length, '\n', 0))
+        while (receiveSerial(response, sizeof(response), &length, '\n', 0))
         {
             if (response[0] == '\0') // nothing received
                 break;
@@ -1366,16 +1374,15 @@ bool WeatherRadio::executeCommand(wr_command cmd)
     {
         CURL *curl;
         CURLcode res;
-        char requestURL[MAXRBUF];
-
-        snprintf(requestURL, MAXRBUF, "http://%s:%s/%s", hostname, port, cmdstring.c_str());
+        std::string response;
+        std::string requestURL = "http://" + hostname + ":" + port + "/" + cmdstring;
 
         curl = curl_easy_init();
         if (curl)
         {
-            curl_easy_setopt(curl, CURLOPT_URL, requestURL);
+            curl_easy_setopt(curl, CURLOPT_URL, requestURL.c_str());
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-            curl_easy_setopt(curl, CURLOPT_WRITEDATA, response);
+            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
             res = curl_easy_perform(curl);
             curl_easy_cleanup(curl);
             if (res == CURLcode::CURLE_OK)
@@ -1396,13 +1403,13 @@ bool WeatherRadio::executeCommand(wr_command cmd)
             }
             else
             {
-                LOGF_ERROR("HTTP request to %s failed.", hostname);
+                LOGF_ERROR("HTTP request to %s failed.", hostname.c_str());
                 return false;
             }
         }
         else
         {
-            LOGF_ERROR("Cannot initialize CURL, connection to HTTP server %s failed.", hostname);
+            LOGF_ERROR("Cannot initialize CURL, connection to HTTP server %s failed.", hostname.c_str());
             return false;
         }
     }
@@ -1498,13 +1505,13 @@ void WeatherRadio::handleMessage(JsonValue value)
     if (text != nullptr)
     {
         if (messagetype == nullptr || strcmp(messagetype, "debug") == 0)
-            LOG_DEBUG(text);
+            LOGF_DEBUG("%s", text);
         else if (strcmp(messagetype, "alert") == 0)
-            LOG_ERROR(text);
+            LOGF_ERROR("%s", text);
         else if (strcmp(messagetype, "warning") == 0)
-            LOG_WARN(text);
+            LOGF_WARN("%s", text);
         else
-            LOG_INFO(text);
+            LOGF_INFO("%s", text);
     }
     // clean up
     if (text != nullptr) free(text);
@@ -1515,7 +1522,7 @@ void WeatherRadio::handleMessage(JsonValue value)
 /**************************************************************************************
 ** Helper functions for serial communication
 ***************************************************************************************/
-bool WeatherRadio::receiveSerial(char* buffer, int* bytes, char end, int wait)
+bool WeatherRadio::receiveSerial(char* buffer, int size, int* bytes, char end, int wait)
 {
     int timeout = wait;
     int returnCode = TTY_PORT_BUSY;
@@ -1523,7 +1530,15 @@ bool WeatherRadio::receiveSerial(char* buffer, int* bytes, char end, int wait)
 
     while (returnCode != TTY_OK && retry < 3)
     {
-        returnCode = tty_read_section(PortFD, buffer, end, timeout, bytes);
+        // the last byte of the buffer stays zero
+        returnCode = tty_nread_section(PortFD, buffer, size - 1, end, timeout, bytes);
+        if (returnCode == TTY_OVERFLOW)
+        {
+            LOGF_WARN("Ignoring a response with more than %d characters.", size - 1);
+            // the rest of it is not a new response
+            tcflush(PortFD, TCIFLUSH);
+            return false;
+        }
         if (returnCode != TTY_OK)
         {
             char errorString[MAXRBUF];

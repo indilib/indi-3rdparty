@@ -22,6 +22,8 @@
 
 #include "powerbox.h"
 
+#include <termios.h>
+
 #include "indistandardproperty.h"
 #include "indilogger.h"
 #include "connectionplugins/connectionserial.h"
@@ -492,7 +494,7 @@ void PowerBox::updateLightBoxSettings()
 /**************************************************************************************
 ** Helper functions for serial communication
 ***************************************************************************************/
-bool PowerBox::receiveSerial(char *buffer, int *bytes, char end, int wait)
+bool PowerBox::receiveSerial(char *buffer, int size, int *bytes, char end, int wait)
 {
     int timeout = wait;
     int returnCode = TTY_PORT_BUSY;
@@ -500,7 +502,15 @@ bool PowerBox::receiveSerial(char *buffer, int *bytes, char end, int wait)
 
     while (returnCode != TTY_OK && retry < 3)
     {
-        returnCode = tty_read_section(PortFD, buffer, end, timeout, bytes);
+        // the last byte of the buffer stays zero
+        returnCode = tty_nread_section(PortFD, buffer, size - 1, end, timeout, bytes);
+        if (returnCode == TTY_OVERFLOW)
+        {
+            LOGF_WARN("Ignoring a response with more than %d characters.", size - 1);
+            // the rest of it is not a new response
+            tcflush(PortFD, TCIFLUSH);
+            return false;
+        }
         if (returnCode != TTY_OK)
         {
             char errorString[MAXRBUF];
@@ -547,7 +557,7 @@ bool PowerBox::executeCommand(PowerBox::pb_command cmd, std::string args)
     if (getActiveConnection()->type() == Connection::Interface::CONNECTION_SERIAL)
     {
         // first clear the read buffer for unexpected data
-        while (receiveSerial(response, &length, '\n', 0))
+        while (receiveSerial(response, sizeof(response), &length, '\n', 0))
         {
             if (response[0] == '\0') // nothing received
                 break;
@@ -562,7 +572,7 @@ bool PowerBox::executeCommand(PowerBox::pb_command cmd, std::string args)
             return false;
         }
         // read the response lines
-        bool result = receiveSerial(response, &length, '\n', getTTYTimeout());
+        bool result = receiveSerial(response, sizeof(response), &length, '\n', getTTYTimeout());
         if (result)
             handleResponse(cmd, response, length);
         else
@@ -571,7 +581,7 @@ bool PowerBox::executeCommand(PowerBox::pb_command cmd, std::string args)
             return false;
         }
         // read subsequent lines
-        while (receiveSerial(response, &length, '\n', 0))
+        while (receiveSerial(response, sizeof(response), &length, '\n', 0))
         {
             if (response[0] == '\0') // nothing received
                 break;
@@ -638,13 +648,13 @@ void PowerBox::handleMessage(JsonValue value)
     if (text != nullptr)
     {
         if (messagetype == nullptr || strcmp(messagetype, "debug") == 0)
-            LOG_DEBUG(text);
+            LOGF_DEBUG("%s", text);
         else if (strcmp(messagetype, "alert") == 0)
-            LOG_ERROR(text);
+            LOGF_ERROR("%s", text);
         else if (strcmp(messagetype, "warning") == 0)
-            LOG_WARN(text);
+            LOGF_WARN("%s", text);
         else
-            LOG_INFO(text);
+            LOGF_INFO("%s", text);
     }
     // clean up
     if (text != nullptr) free(text);

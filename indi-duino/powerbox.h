@@ -180,7 +180,7 @@ class PowerBox : public INDI::DefaultDevice, public INDI::LightBoxInterface
         INumberVectorProperty ttyTimeoutNP;
 
         // Serial communication
-        bool receiveSerial(char* buffer, int* bytes, char end, int wait);
+        bool receiveSerial(char* buffer, int size, int* bytes, char end, int wait);
         bool transmitSerial(std::string buffer);
 
         // send a command to the serial device

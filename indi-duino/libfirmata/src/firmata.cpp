@@ -444,7 +444,8 @@ void Firmata::DoMessage(void)
         {
             char name[140];
             int len = 0;
-            for (int i = 4; i < parse_count - 2; i += 2)
+            // A longer name is cut off. The version and the final zero need 5 characters.
+            for (int i = 4; i < parse_count - 2 && len < (int)sizeof(name) - 5; i += 2)
             {
                 name[len++] = (parse_buf[i] & 0x7F) | ((parse_buf[i + 1] & 0x7F) << 7);
             }
@@ -454,13 +455,14 @@ void Firmata::DoMessage(void)
             name[len++] = parse_buf[3] + '0';
             name[len++] = 0;
             LOGF_DEBUG("FIRMWARE:%s", name);
-            if (strlen(firmata_name) == 0) {
+            if (strlen(firmata_name) == 0)
+            {
                 strcpy(firmata_name, name);
                 time(&version_reply_time);
             }
-            else
-                if (strcmp(firmata_name, name) == 0) // use repeated firmware reports to check connection, the string is expected to stay unchanged
-                    time(&version_reply_time);       // record the time of last correct reply
+            // use repeated firmware reports to check connection, the string is expected to stay unchanged
+            else if (strcmp(firmata_name, name) == 0)
+                time(&version_reply_time); // record the time of last correct reply
 
         }
         else if (parse_buf[1] == FIRMATA_CAPABILITY_RESPONSE)
@@ -478,6 +480,8 @@ void Firmata::DoMessage(void)
                     n = 0;
                     continue;
                 }
+                if (pin >= 128) // more pins than pin_info has
+                    break;
                 if (n == 0)
                 {
                     // first byte is supported mode
@@ -491,7 +495,7 @@ void Firmata::DoMessage(void)
         else if (parse_buf[1] == FIRMATA_ANALOG_MAPPING_RESPONSE)
         {
             int pin = 0;
-            for (int i = 2; i < parse_count - 1; i++)
+            for (int i = 2; i < parse_count - 1 && pin < 128; i++)
             {
                 pin_info[pin].analog_channel = parse_buf[i];
                 LOGF_DEBUG("ANALOG_MAPPING: pin %d is A%d", pin, pin_info[pin].analog_channel);
@@ -513,7 +517,8 @@ void Firmata::DoMessage(void)
                 pin_info[pin].value |= (parse_buf[5] << 7);
             if (parse_count > 7)
                 pin_info[pin].value |= (parse_buf[6] << 14);
-            LOGF_DEBUG("PIN_STATE_RESPONSE: pin:%u. Mode:%u. Value:%llu", pin, pin_info[pin].mode, static_cast<unsigned long long>(pin_info[pin].value));
+            LOGF_DEBUG("PIN_STATE_RESPONSE: pin:%u. Mode:%u. Value:%llu", pin, pin_info[pin].mode,
+                       static_cast<unsigned long long>(pin_info[pin].value));
             if (pin_info[pin].mode == FIRMATA_MODE_OUTPUT)
                 updateDigitalPort(pin, pin_info[pin].value ? ARDUINO_HIGH : ARDUINO_LOW);
         }

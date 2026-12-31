@@ -7,13 +7,13 @@ set(FIRMATA_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libfirmata/src/")
 include(GNUInstallDirs)
 
 set (DUINO_VERSION_MAJOR 0)
-set (DUINO_VERSION_MINOR 6)
+set (DUINO_VERSION_MINOR 7)
  
 set (WEATHERRADIO_VERSION_MAJOR 1)
-set (WEATHERRADIO_VERSION_MINOR 17)
+set (WEATHERRADIO_VERSION_MINOR 18)
 
 set (DUINOPOWERBOX_VERSION_MAJOR 0)
-set (DUINOPOWERBOX_VERSION_MINOR 1)
+set (DUINOPOWERBOX_VERSION_MINOR 2)
 
 find_package(INDI REQUIRED)
 find_package(CURL REQUIRED)
@@ -97,3 +97,29 @@ install(TARGETS indi_duino_powerbox RUNTIME DESTINATION bin)
 ################### DEVICES XML  #####################
 add_subdirectory(devices)
 
+
+########### Tests ###########
+if(INDI_BUILD_UNITTESTS)
+    enable_testing()
+    find_package(Threads REQUIRED)
+    find_package(GTest REQUIRED)
+    add_executable(test_firmata tests/test_firmata.cpp)
+    target_link_libraries(test_firmata firmata GTest::GTest Threads::Threads)
+    add_test(NAME duino_firmata_replies COMMAND test_firmata)
+    set_tests_properties(duino_firmata_replies PROPERTIES TIMEOUT 60)
+
+    # The drivers against a simulated device. Linux only, as the other driver tests with Python.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        function(duino_driver_test driver)
+            foreach(case ${ARGN})
+                add_test(NAME duino_${case} COMMAND ${Python3_EXECUTABLE}
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/device_replies.py $<TARGET_FILE:${driver}> ${case})
+                set_tests_properties(duino_${case} PROPERTIES TIMEOUT 90)
+            endforeach()
+        endfunction()
+        duino_driver_test(indi_weatherradio http-address http-long http-huge http-message serial-long serial-huge serial-message)
+        duino_driver_test(indi_duino_powerbox powerbox)
+        duino_driver_test(indi_duino arduino)
+    endif()
+endif()

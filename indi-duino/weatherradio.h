@@ -25,6 +25,7 @@
 #include <map>
 #include <math.h>
 #include <memory>
+#include <string>
 
 #include "gason/gason.h"
 
@@ -60,8 +61,8 @@ protected:
     IPState getBasicData();
 
     // host name and port for HTTP connections
-    char hostname[MAXINDILABEL];
-    char port[MAXINDILABEL];
+    std::string hostname;
+    std::string port;
 
     // Read the firmware configuration
     void updateConfigData();
@@ -290,7 +291,7 @@ protected:
     bool resetArduino();
 
     // Serial communication
-    bool receiveSerial(char* buffer, int* bytes, char end, int wait);
+    bool receiveSerial(char* buffer, int size, int* bytes, char end, int wait);
     bool transmitSerial(std::string buffer);
 
     // send a command to the serial device or by HTTP

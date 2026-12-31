@@ -55,7 +55,7 @@ void firmata_debug(const char *file, int line, const char *message, ...)
     vsnprintf(msg, 257, message, ap);
     va_end(ap);
 
-    INDI::Logger::getInstance().print(indiduino_prt->getDeviceName(), INDI::Logger::DBG_DEBUG, file, line, msg);
+    INDI::Logger::getInstance().print(indiduino_prt->getDeviceName(), INDI::Logger::DBG_DEBUG, file, line, "%s", msg);
 }
 
 
