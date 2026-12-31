@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project (libsvbony)
 
-set (SVBCAMERASDK_VERSION "1.13.4")
+set (SVBCAMERASDK_VERSION "1.13.5")
 set (SVBCAMERASDK_SOVERSION "1")
 
 option(INDI_INSTALL_UDEV_RULES "Install UDEV rules" On)
