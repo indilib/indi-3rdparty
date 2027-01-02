@@ -27,7 +27,7 @@ else(INDI_HIDAPILIB)
 endif(INDI_HIDAPILIB)
 
 set(ASI_VERSION_MAJOR 2)
-set(ASI_VERSION_MINOR 9)
+set(ASI_VERSION_MINOR 10)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h )
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/indi_asi.xml.cmake ${CMAKE_CURRENT_BINARY_DIR}/indi_asi.xml)
@@ -186,4 +186,9 @@ if(INDI_BUILD_UNITTESTS)
     enable_testing()
     add_executable(test_asi_cooler_power tests/test_cooler_power.cpp)
     add_test(NAME asi_cooler_power COMMAND test_asi_cooler_power)
+
+    # Built with a fake EAF library instead of ${ASI_LIBRARIES}
+    add_executable(test_asi_focuser_retarget tests/test_focuser_retarget.cpp ${indi_asi_focuser_SRCS})
+    target_link_libraries(test_asi_focuser_retarget ${INDI_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+    add_test(NAME asi_focuser_retarget COMMAND test_asi_focuser_retarget)
 endif()
